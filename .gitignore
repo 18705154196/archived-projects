@@ -1,0 +1,11 @@
+# 排除
+__pycache__/
+*.pyc
+*.pyo
+_secrets/
+_fetched/
+*.exe
+*.zip
+*.db
+*.db-wal
+*.db-shm

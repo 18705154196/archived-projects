@@ -1,0 +1,1500 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>视频图片去重工具</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f6f7f9; --panel:#fff; --border:#e4e7ee; --text:#171d26; --muted:#6b7688;
+  --accent:#2563eb; --accent-soft:#eff4ff; --danger:#dc2626; --danger-soft:#fef2f2;
+  --ok:#16a34a; --ok-soft:#f0fdf4; --warn:#d97706; --warn-soft:#fffbeb;
+  /* 统一圆角与阴影：只用两级 elevation，不做廉价多层阴影 */
+  --r-lg:12px; --r-md:9px; --r-sm:7px;
+  --sh-1:0 1px 2px rgba(16,24,40,.05);
+  --sh-2:0 2px 4px rgba(16,24,40,.05),0 8px 20px rgba(16,24,40,.07);
+}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#cfd6e2;border-radius:6px;
+  border:2px solid var(--bg)}
+::-webkit-scrollbar-thumb:hover{background:#b7c1d1}
+::-webkit-scrollbar-track{background:transparent}
+body{font:14px/1.6 "Microsoft YaHei UI","Segoe UI",system-ui,sans-serif;
+  background:var(--bg);color:var(--text);padding:14px}
+h1{font-size:17px;font-weight:600;display:flex;align-items:center;gap:8px}
+h1 .tag{font-size:11px;font-weight:400;color:var(--muted);background:#eef0f4;
+  padding:2px 7px;border-radius:10px}
+.wrap{max-width:1500px;margin:0 auto;display:grid;
+  grid-template-columns:290px 1fr;gap:14px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--border);
+  border-radius:var(--r-lg);padding:15px;margin-bottom:12px;
+  box-shadow:var(--sh-1)}
+.card h2{font-size:13px;font-weight:600;margin-bottom:10px;color:#384152;
+  display:flex;justify-content:space-between;align-items:center}
+.side{position:sticky;top:14px}
+label.row{display:flex;align-items:center;gap:7px;padding:4px 0;cursor:pointer;
+  font-size:13px}
+label.row:hover{color:var(--accent)}
+label.row input{accent-color:var(--accent);cursor:pointer}
+.drive-info{margin-left:auto;font-size:11px;color:var(--muted);
+  text-align:right;line-height:1.3}
+.bar{height:5px;background:#e9edf3;border-radius:3px;overflow:hidden;margin:8px 0}
+.bar>i{display:block;height:100%;background:var(--accent);width:0;
+  transition:width .25s}
+button{font:inherit;padding:6px 13px;border-radius:var(--r-sm);
+  border:1px solid var(--border);background:#fff;color:var(--text);cursor:pointer;
+  transition:background .15s,border-color .15s,color .15s,transform .08s}
+button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+button:active:not(:disabled){transform:scale(.98)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+button.pri:hover:not(:disabled){background:#1d4ed8;color:#fff}
+button.danger{color:var(--danger);border-color:#fecaca}
+button.danger:hover:not(:disabled){background:var(--danger-soft);color:var(--danger)}
+button.sm{padding:3px 8px;font-size:12px}
+button.sm.on{background:var(--accent);border-color:var(--accent);color:#fff}
+input[type=text],input[type=number],select{font:inherit;padding:5px 8px;
+  border:1px solid var(--border);border-radius:6px;background:#fff;width:100%}
+input[type=text]:focus,input[type=number]:focus{outline:none;border-color:var(--accent)}
+.muted{color:var(--muted);font-size:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{font-size:11px;padding:2px 7px;border-radius:10px;background:#eef1f6;color:#4a5568}
+.chip.v{background:#eef2ff;color:#4338ca}
+.chip.i{background:#ecfdf5;color:#047857}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:9px}
+.stat{background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:9px 11px}
+.stat b{display:block;font-size:19px;font-weight:600;line-height:1.25}
+.stat span{font-size:11px;color:var(--muted)}
+.toolbar{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+/* 「只看跨盘」的过滤提示条：窄栏里 chip / 按钮不许被挤成两行 */
+#filterbar .hint{display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+  margin-bottom:11px}
+#filterbar .chip,#filterbar button{white-space:nowrap;flex:none}
+#filterbar .fbtext{flex:1 1 auto;min-width:0}
+.grp{border:1px solid var(--border);border-radius:9px;margin-bottom:7px;
+  overflow:hidden;background:#fff}
+.grp.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.gh{display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;
+  background:#fafbfd;flex-wrap:wrap}
+.gh:hover{background:#f4f6fa}
+.gh .arw{transition:transform .15s;color:var(--muted);width:11px;flex-shrink:0}
+.grp.open .gh .arw{transform:rotate(90deg)}
+.gh .sz{font-weight:600;font-variant-numeric:tabular-nums}
+.gh .cnt{font-size:11px;color:var(--muted)}
+.gh .rc{font-size:12px;color:var(--ok);font-weight:600}
+.gh .sp{flex:1}
+.files{display:none;border-top:1px solid var(--border)}
+.grp.open .files{display:block}
+.file{display:grid;grid-template-columns:20px 1fr 132px 52px 70px 150px;gap:9px;
+  padding:6px 12px;align-items:center;font-size:12.5px;border-bottom:1px solid #f1f3f7}
+.file:last-child{border-bottom:none}
+.file:hover{background:#f9fafc}
+.file input[type=radio]{accent-color:var(--accent);cursor:pointer}
+.file input[type=checkbox]{accent-color:var(--danger);cursor:pointer}
+.file .pth{font-family:Consolas,monospace;font-size:11.5px;word-break:break-all;
+  line-height:1.45}
+.file .tm{color:var(--muted);font-size:11.5px;font-variant-numeric:tabular-nums}
+.file .dv{font-size:11px;color:#5b6472;background:#f1f3f7;border-radius:4px;
+  padding:1px 6px;text-align:center}
+.file.keep{background:var(--ok-soft)}
+.file.keep .pth{font-weight:600}
+.pill{font-size:10.5px;padding:1px 6px;border-radius:9px;margin-left:6px;
+  display:inline-block;vertical-align:middle}
+.pill.keep{background:var(--ok);color:#fff}
+.pill.new{background:var(--accent);color:#fff}
+.pill.hd{background:#f59e0b;color:#fff}
+.pill.more{background:#eef1f6;color:#5b6472}
+.chip.bad{background:#fee2e2;color:#b91c1c}
+.chip.warn{background:#fef3c7;color:#b45309}
+/* ---- 完整性标记 ---- */
+.file .integ{display:flex;align-items:center;min-height:18px}
+#log{font:11px/1.55 Consolas,monospace;background:#1e2430;color:#c8d2e0;
+  padding:10px;border-radius:8px;max-height:190px;overflow:auto;white-space:pre-wrap}
+.logbar{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.hidden{display:none!important}
+.sticky{position:sticky;bottom:0;background:var(--panel);border:1px solid var(--border);
+  border-radius:9px;padding:10px 13px;display:flex;gap:9px;align-items:center;
+  flex-wrap:wrap;box-shadow:0 -3px 14px rgba(20,30,50,.07);z-index:5}
+.sticky .sp{flex:1}
+.sect{margin-bottom:16px}
+.sect>h3{font-size:12px;font-weight:600;color:#4a5568;margin-bottom:7px;
+  display:flex;align-items:center;gap:7px}
+.sect>h3::after{content:"";flex:1;height:1px;background:var(--border)}
+.big{font-size:15px;font-weight:600}
+.hint{background:var(--warn-soft);border:1px solid #fde68a;color:#92400e;
+  padding:8px 11px;border-radius:7px;font-size:12px;margin-bottom:11px;line-height:1.55}
+.hint.blue{background:var(--accent-soft);border-color:#bfdbfe;color:#1e40af}
+.mode{display:flex;gap:6px;margin-top:7px}
+.mode button{flex:1;font-size:12.5px}
+.mode button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+/* ---- 文件行操作按钮 ---- */
+.file .acts{display:flex;gap:4px;justify-content:flex-end}
+.file .acts button{padding:2px 7px;font-size:11px}
+/* ---- 媒体预览弹层 ---- */
+.pv{position:fixed;inset:0;background:rgba(15,20,30,.62);z-index:50;
+  display:flex;align-items:center;justify-content:center;padding:24px}
+.pv.hidden{display:none!important}
+.pv-box{background:#fff;border-radius:10px;max-width:94vw;max-height:94vh;
+  display:flex;flex-direction:column;overflow:hidden;
+  box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.pv-head{display:flex;align-items:center;gap:10px;padding:9px 13px;
+  border-bottom:1px solid var(--border)}
+.pv-head .pv-p{flex:1;font-family:Consolas,monospace;font-size:12px;
+  word-break:break-all;max-height:52px;overflow:auto}
+.pv-body{padding:10px;overflow:auto;background:#14181f;display:flex;
+  align-items:center;justify-content:center;min-width:56vw;min-height:200px}
+.pv-body img,.pv-body video{max-width:86vw;max-height:70vh;display:block}
+.pv-foot{display:flex;gap:8px;padding:9px 13px;border-top:1px solid var(--border);
+  align-items:center;flex-wrap:wrap}
+.pv-foot .pv-msg{flex:1;font-size:12px;color:var(--muted);min-width:200px}
+
+/* ---------- 视图切换（按文件 / 按文件夹） ---------- */
+.viewtabs{display:inline-flex;gap:2px;background:#eef1f6;border-radius:9px;
+  padding:3px;margin-bottom:12px}
+.viewtabs button{border:none;background:transparent;padding:5px 13px;
+  border-radius:7px;font-size:12.5px;color:var(--muted);transition:.15s}
+.viewtabs button:hover:not(.on){color:var(--text);background:rgba(255,255,255,.72)}
+.viewtabs button.on{background:#fff;color:var(--text);font-weight:600;
+  box-shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.10)}
+.tabnum{display:inline-block;margin-left:6px;font-size:11px;font-weight:600;
+  color:var(--muted);background:#e7ebf2;border-radius:8px;padding:1px 6px}
+.viewtabs button.on .tabnum{background:var(--accent-soft);color:var(--accent)}
+
+/* ---------- 整目录重复 ---------- */
+.fgrp{border:1px solid var(--border);border-radius:10px;margin-bottom:8px;
+  background:#fff;overflow:hidden;transition:border-color .15s,box-shadow .15s}
+.fgrp:hover{border-color:#cfd6e4}
+.fgrp.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+/* 文件夹卡片折叠：组头一行摘要，点开才显示删/留详情（与文件视图一致） */
+.fgh{display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;
+  background:#fafbfd;flex-wrap:wrap}
+.fgrp:hover .fgh{background:#f4f6fa}
+.fgh .arw{transition:transform .15s;color:var(--muted);width:11px;flex-shrink:0}
+.fgrp.open .fgh .arw{transform:rotate(90deg)}
+.fgh .fgpath{font-size:12px;color:var(--text);max-width:46%;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.fgh .sp{flex:1}
+.fgh .sz{font-weight:600;font-variant-numeric:tabular-nums}
+.fgh .rc{font-size:12px;color:var(--ok);font-weight:600}
+.fgrp>.fbody{padding:10px 12px 12px;border-top:1px solid var(--border)}
+.fgrp:not(.open)>.fbody{display:none}
+/* 展开后的目录行：跟「按文件看」的 .file 同一套 grid，逐行对齐更好读 */
+.frow{display:grid;grid-template-columns:20px minmax(0,1fr) 84px 78px 46px 150px;gap:9px;
+  padding:6px 0;align-items:center;font-size:12.5px;border-bottom:1px solid #f1f3f7}
+.frow:last-of-type{border-bottom:none}
+.frow .fradio{width:14px;height:14px;border:1.5px solid #b6c0ce;border-radius:50%;
+  justify-self:center;flex-shrink:0}
+.frow.kep .fradio{border:4px solid var(--ok);background:#fff}
+.frow:hover{background:#f9fafc}
+.frow.del .fpath{color:#8a3412}
+.frow .fpath{font-family:Consolas,monospace;font-size:11.5px;word-break:break-all;
+  line-height:1.45}
+.frow.kep{background:var(--ok-soft)}
+.frow.kep .fpath{font-weight:600}
+.frow .fcnt{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.frow .fsz{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.frow .fdv{font-size:11px;color:#5b6472;background:#f1f3f7;border-radius:4px;
+  padding:1px 6px;text-align:center}
+.frow .facts{display:flex;gap:4px;justify-content:flex-end}
+.frow .facts button{padding:2px 7px;font-size:11px}
+.fbar{height:4px;border-radius:2px;background:#eef1f6;margin-top:8px;
+  overflow:hidden;display:flex}
+.fbar i{display:block;height:100%}
+.fbar i.m{background:#22c55e}
+.fbar i.e{background:#cbd5e1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- ============ 左栏 ============ -->
+  <div class="side">
+    <div class="card">
+      <h1>视频图片去重工具 <span class="tag">离线 · 便携</span></h1>
+      <div class="muted" style="margin-top:5px" id="dataloc">本地运行，数据不出本机</div>
+    </div>
+
+    <div class="card">
+      <h2>1 · 选择扫描范围</h2>
+      <div id="drives"><div class="muted">读取中…</div></div>
+      <div class="toolbar" style="margin-top:9px">
+        <button class="sm" onclick="allDrives(true)">全选</button>
+        <button class="sm" onclick="allDrives(false)">全不选</button>
+      </div>
+      <div class="hint blue" style="margin-top:11px">
+        勾选多个盘可做<b>跨盘查重</b>：识别出"A盘和B盘上的同一份文件"。
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2 · 扫描选项</h2>
+      <div class="muted" style="margin-bottom:4px">最小文件大小 (MB)</div>
+      <input type="number" id="minsize" value="0" min="0" step="1">
+      <div class="muted" style="margin:9px 0 4px">校验强度</div>
+      <div class="mode" style="margin-top:0">
+        <button id="v_fast" class="on" onclick="setVerify('fast')">快速（推荐）</button>
+        <button id="v_strict" onclick="setVerify('strict')">严格全量</button>
+      </div>
+      <div class="muted" id="hint_verify" style="margin-top:5px;line-height:1.5">
+        快速：大小相同 + 均匀 12 个采样点全一致才算重复，每个文件只读 1.5MB。
+      </div>
+      <div class="muted" style="margin:9px 0 4px">哈希并发线程
+        <span id="whint"></span>
+      </div>
+      <select id="workers">
+        <option value="1">1</option>
+        <option value="2">2</option>
+        <option value="4">4</option>
+        <option value="6">6</option>
+        <option value="8">8</option>
+        <option value="12">12</option>
+        <option value="16">16</option>
+      </select>
+      <label class="row" style="margin-top:9px">
+        <input type="checkbox" id="usecache" checked>
+        <span>增量模式（复用历史指纹，秒级）</span>
+      </label>
+      <label class="row">
+        <input type="checkbox" id="cross" checked>
+        <span>跨盘交叉匹配</span>
+      </label>
+      <div class="muted" style="margin:11px 0 4px">扫描模式</div>
+      <div class="mode" style="margin-top:0">
+        <button id="m_dup" class="on" onclick="setScanMode('dup')">重复查重</button>
+        <button id="m_bad" onclick="setScanMode('bad')">坏文件清单</button>
+      </div>
+      <div class="muted" style="margin:9px 0 4px">排除目录（每行一个）</div>
+      <input type="text" id="skipdirs" placeholder="D:\image-sorter\report">
+      <button class="pri" style="width:100%;margin-top:11px" id="btnscan"
+              onclick="startScan()">开始扫描</button>
+      <button class="sm" style="width:100%;margin-top:6px" id="btnstop"
+              onclick="stopScan()">停止</button>
+      <div class="bar"><i id="pbar"></i></div>
+      <div class="muted" id="ptext">就绪</div>
+    </div>
+
+    <div class="card">
+      <h2>指纹库</h2>
+      <div class="stats">
+        <div class="stat"><b id="s_files">0</b><span>已记录文件</span></div>
+        <div class="stat"><b id="s_vol">0</b><span>已扫描磁盘</span></div>
+      </div>
+      <div class="muted" style="margin-top:8px;word-break:break-all" id="dbpath"></div>
+    </div>
+
+    <div class="card">
+      <h2>退出</h2>
+      <button class="sm" style="width:100%" onclick="quitApp()">退出工具</button>
+      <div class="muted" style="margin-top:8px;line-height:1.75">
+        关掉浏览器<b>不会</b>退出工具（它还在后台跑）。<br>
+        <span id="idletip">关闭界面 3 分钟后</span>若无任务会自动退出。
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 右栏 ============ -->
+  <div>
+    <!-- 重复查重结果 -->
+    <div id="dupPanel">
+      <div class="card">
+        <h2>扫描结果 <span class="muted" id="sumtext"></span>
+          <span id="integstat" class="muted"></span></h2>
+        <div class="stats" id="summary"></div>
+        <div id="scaninfo"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span id="gtitle">重复文件（按大小从大到小排列）</span>
+          <span id="expandbtns">
+            <button class="sm" onclick="toggleAll(true)">展开全部</button>
+            <button class="sm" onclick="toggleAll(false)">折叠全部</button>
+          </span>
+        </h2>
+        <div class="viewtabs">
+          <button id="vt_file" class="on" onclick="setView('file')">按文件看</button>
+          <button id="vt_folder" onclick="setView('folder')">按文件夹看<span
+            id="foldercount" class="tabnum">0</span></button>
+        </div>
+        <div id="fileView">
+        <div class="toolbar" style="margin-bottom:11px">
+          <button class="sm" onclick="selectAll(true)">全选已显示</button>
+          <button class="sm" onclick="selectAll(false)">取消全选</button>
+          <button class="sm" id="btnoc" onclick="toggleOnlyCross()">只看跨盘</button>
+          <button class="sm" onclick="resyncDisk()" title="核对结果里的文件在磁盘上还在不在（用别的软件删过文件后点一下）">同步磁盘状态</button>
+          <span class="sp"></span>
+          <span class="muted" style="font-size:12px">只看 ≥</span>
+          <input id="minsz" type="number" min="0" step="1" placeholder="MB"
+                 style="width:76px;padding:4px 7px"
+                 oninput="setMinSize(this.value)">
+          <span class="muted" style="font-size:12px">MB</span>
+          <button class="sm" onclick="quickMin(100)">100M</button>
+          <button class="sm" onclick="quickMin(1000)">1G</button>
+          <button class="sm" onclick="exportCsv()">导出清单</button>
+        </div>
+        <div id="filterbar"></div>
+        <div id="groups"><div class="muted" style="padding:26px;text-align:center">
+          点击左侧「开始扫描」开始查重</div></div>
+        </div><!-- /fileView -->
+
+        <div id="folderView" class="hidden">
+          <div class="hint blue" style="margin-bottom:11px">
+            这里列的是<strong>整个文件夹</strong>的重复：左边那份里的每个文件，
+            右边那份里<strong>都有一样的一份</strong>，所以可以把整个文件夹一次删掉，
+            不用在几千个组里一个个点。删除同样走<strong>回收站</strong>，可随时还原。
+          </div>
+          <div class="stats" id="fsummary"></div>
+          <div class="toolbar" style="margin:11px 0">
+            <button class="sm" onclick="selectAllFolders(true)">全选</button>
+            <button class="sm" onclick="selectAllFolders(false)">取消全选</button>
+            <span class="sp"></span>
+            <span class="muted" style="font-size:12px">只看 ≥</span>
+            <input id="fmin" type="number" min="0" step="1" placeholder="MB"
+                   style="width:72px;padding:4px 7px"
+                   oninput="setFolderMin(this.value)">
+            <span class="muted" style="font-size:12px">MB</span>
+            <button class="sm" onclick="quickFMin(100)">100M</button>
+            <button class="sm" onclick="quickFMin(1000)">1G</button>
+            <button class="sm" onclick="foldAllFolders(false)">全部收起</button>
+            <button class="sm" onclick="foldAllFolders(true)">全部展开</button>
+          </div>
+          <div class="toolbar" style="margin:0 0 11px">
+            <span class="muted" id="fseltext">已选 0 个</span>
+            <span class="sp"></span>
+            <button class="sm" onclick="previewFolders()">预览</button>
+            <button class="danger" onclick="execFolders()">删除选中文件夹</button>
+          </div>
+          <div id="folderlist"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 坏文件清单结果 -->
+    <div id="badPanel" class="hidden">
+      <div class="card">
+        <h2>坏文件清单 <span class="muted" id="badcount"></span></h2>
+        <div class="hint blue">这里列出<strong>结构异常</strong>的视频/图片（不完整、扩展名错配、读不出等）。
+          它们往往<strong>没有重复副本</strong>——这正是普通去重查不到的地方。
+          勾选要处理的文件后，点「移到回收站」即可清理（<strong>进回收站可随时还原</strong>，不会永久删除）。</div>
+        <div class="toolbar" style="margin-bottom:11px">
+          <button class="sm" onclick="badSelectAll(true)">全选</button>
+          <button class="sm" onclick="badSelectAll(false)">全不选</button>
+          <span class="sp"></span>
+          <button class="sm danger" onclick="recycleBad()">移到回收站</button>
+          <button class="sm" onclick="exportBad()">导出清单</button>
+        </div>
+        <div id="badlist"><div class="muted" style="padding:26px;text-align:center">
+          左侧选好盘，点「开始扫描」即可</div></div>
+      </div>
+    </div>
+
+
+    <div class="card">
+      <h2>操作日志</h2>
+      <div class="logbar">
+        <button class="sm" onclick="clearLog()">清空</button>
+      </div>
+      <div id="log">就绪</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 底部执行条 ============ -->
+<div class="sticky hidden" id="actionbar">
+  <span class="big" id="selcount">已选 0 组</span>
+  <span class="muted" id="selbytes">可回收 0 B</span>
+  <div class="mode">
+    <button id="mode1" class="on" onclick="setMode('keep_newest')">
+      只留最新一份</button>
+    <button id="mode2" onclick="setMode('backup_copy')">
+      多留一个异地备份</button>
+  </div>
+  <input type="text" id="backupdir" placeholder="备份目录（如 D:\备份）"
+         style="width:220px;display:none" oninput="updSel()">
+  <label class="row" style="gap:5px;white-space:nowrap;font-size:12px"
+         title="把因为这次删文件而变空的文件夹一并删掉。只清理这一条链，碰到非空目录或扫描根就停，不会碰别的空目录。">
+    <input type="checkbox" id="cleanempty" checked>
+    <span>清理删空的文件夹</span>
+  </label>
+  <span class="sp"></span>
+  <button onclick="dryRun()">预览操作清单</button>
+  <button class="danger" onclick="doExecute()">删除选中文件</button>
+</div>
+
+<!-- ============ 媒体预览弹层 ============ -->
+<div id="pv" class="pv hidden" onclick="if(event.target===this)closePv()">
+  <div class="pv-box">
+    <div class="pv-head">
+      <span class="pv-p" id="pvpath"></span>
+      <button class="sm" onclick="closePv()">关闭</button>
+    </div>
+    <div class="pv-body" id="pvbody"></div>
+    <div class="pv-foot">
+      <button class="sm" onclick="openLoc(curPath())">打开所在位置</button>
+      <button class="sm" onclick="copyPath(curPath())">复制路径</button>
+      <span class="pv-msg">提示：预览黑屏/报错说明这台电脑缺该格式解码器（老视频常见），
+        用「打开所在位置」在资源管理器里直接定位原文件。</span>
+    </div>
+  </div>
+</div>
+
+<script>
+let STATE={drives:[],groups:[],cross:[],badfiles:[],busy:false,
+           folders:[],fsel:new Set(),fmin:0,fopen:new Set(),view:"file",
+           onlyCross:false};
+let MODE="keep_newest";
+let SCAN_MODE="dup";
+let POLL=null;
+let DONE_HANDLED=false;         // 本轮扫描的"完成"只处理一次，否则会每 700ms 重刷结果
+let INTEG_SYNCED=true;          // 完整性结果是否已全部同步到界面
+window.__integ={};              // 路径(encodeURIComponent) -> {status,detail}
+
+/* ★ 分批渲染：几千个重复组一次性塞进 DOM，页面会直接卡死。
+   实测 7651 组 ≈ 1.5 万行，渲染进程吃到 1.2GB 内存、占满一个 CPU 核。
+   现在默认只渲染前 PAGE_STEP 组，底部「加载更多」。 */
+let PAGE_STEP=200;
+STATE.page=PAGE_STEP;
+STATE.minSize=0;                // 只看大于等于这个字节数的组
+let INTEG_T0=0;
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* 所有 POST 统一带自定义头：服务端据此拒绝跨站伪造请求（CSRF）*/
+const JSONH={"Content-Type":"application/json","X-Requested-With":"dedupe"};const hs=util_hs();
+function dur(sec){
+  sec=Math.max(0,Math.round(sec||0));
+  if(sec<60)return sec+" 秒";
+  if(sec<3600)return Math.round(sec/60)+" 分钟";
+  return (sec/3600).toFixed(1)+" 小时";
+}
+
+function util_hs(){
+  return function(n){n=Number(n)||0;const u=["B","KB","MB","GB","TB"];
+    let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}
+    return i? n.toFixed(1)+" "+u[i] : n+" B";};
+}
+
+/* ---------------- 初始化 ---------------- */
+async function init(){
+  try{
+    await fetch("/api/hello",{method:"POST",
+      headers:JSONH,body:"{}"});
+  }catch(e){}
+  await refreshState();
+  renderDrives();
+  showResultPanel(SCAN_MODE);
+  setVerify(VERIFY);
+  try{
+    const qv=new URLSearchParams(location.search).get("view");
+    if(qv==="folder"||qv==="file")setView(qv);
+    else if(localStorage.getItem("dedupe_view")==="folder")setView("folder");
+    else setView("file");
+  }catch(e){setView("file");}
+  POLL=setInterval(poll,700);
+}
+async function refreshState(){
+  try{
+    const s=await (await fetch("/api/state")).json();
+    STATE.drives=s.drives||[];
+    $("s_files").textContent=(s.stats&&s.stats.files)||0;
+    $("s_vol").textContent=(s.stats&&s.stats.volumes)||0;
+    $("dbpath").textContent=s.db_path||"";
+    $("dataloc").textContent="本地运行 · 指纹库 "+((s.stats&&s.stats.files)||0)+" 条"
+      +(s.version?" · v"+s.version:"")+" · 数据不出本机";
+    if(s.host){
+      HOST=s.host;
+      if(!window.__wset){window.__wset=true;updateWorkerHint();}
+    }
+    if(s.logs&&s.logs.length)$("log").textContent=s.logs.join("\n");
+    if(s.version)window.__ver=s.version;
+    const tip=$("idletip");
+    if(tip){
+      const m=(s.idle_exit===undefined)?3:s.idle_exit;
+      tip.textContent=m>0?("关闭界面 "+m+" 分钟后"):"本版本不会自动退出";
+    }
+  }catch(e){}
+}
+function renderDrives(){
+  const box=$("drives");
+  if(!STATE.drives.length){box.innerHTML='<div class="muted">未发现磁盘</div>';return;}
+  box.innerHTML=STATE.drives.map(d=>{
+    // 默认不勾选：全盘扫描开销大，由用户主动选择，避免误操作
+    const dis=(d.type==="光驱"||d.type==="软盘"||d.type==="无效")?"disabled":"";
+    return `<label class="row">
+      <input type="checkbox" class="drv" value="${esc(d.root)}" ${dis}
+        onchange="onDrivesChanged()">
+      <span><b>${esc(d.root)}</b> ${esc(d.label||"")}</span>
+      <span class="drive-info">${esc(d.type)}<br>${d.free?hs(d.free)+" 可用":""}</span>
+    </label>`;
+  }).join("");
+}
+function allDrives(on){
+  document.querySelectorAll(".drv").forEach(c=>{if(!c.disabled)c.checked=on;});
+  updSel();
+}
+function selectedRoots(){
+  return Array.from(document.querySelectorAll(".drv:checked")).map(c=>c.value);
+}
+
+/* ---------------- 扫描 ---------------- */
+async function startScan(){
+  const roots=selectedRoots();
+  if(!roots.length){alert("请至少选择一个盘");return;}
+  const skip=$("skipdirs").value.split("\n").map(s=>s.trim()).filter(Boolean);
+  const payload={roots,skip_dirs:skip,
+    min_size:Math.round(Number($("minsize").value||0)*1048576),
+    workers:Number($("workers").value),
+    use_cache:$("usecache").checked,
+    cross:$("cross").checked,
+    fast_verify:VERIFY==="fast",
+    mode:SCAN_MODE};
+  $("btnscan").disabled=true;
+  DONE_HANDLED=false;
+  $("log").textContent="开始扫描…\n";
+  try{
+    const r=await (await fetch("/api/scan",{method:"POST",
+      headers:JSONH,
+      body:JSON.stringify(payload)})).json();
+    if(r.error){alert(r.error);$("btnscan").disabled=false;}
+  }catch(e){alert("启动扫描失败："+e);$("btnscan").disabled=false;}
+}
+// ================================================================ 视图切换
+function setView(v){
+  STATE.view=v;
+  $("vt_file").classList.toggle("on",v==="file");
+  $("vt_folder").classList.toggle("on",v==="folder");
+  $("fileView").classList.toggle("hidden",v!=="file");
+  $("folderView").classList.toggle("hidden",v!=="folder");
+  if($("gtitle"))$("gtitle").textContent = v==="folder"
+    ? "整个文件夹重复（按可回收大小排列）"
+    : "重复文件（按大小从大到小排列）";
+  if($("expandbtns"))$("expandbtns").classList.toggle("hidden",v==="folder");
+  if(v==="folder")renderFolders();
+  try{localStorage.setItem("dedupe_view",v);}catch(e){}
+}
+
+function folderRow(g,i){
+  const d=g.drop_bytes||0, k=Math.max(1,g.keep_bytes||0);
+  const pct=Math.max(4,Math.min(100,Math.round(d/k*100)));
+  const on=STATE.fsel.has(g.key);
+  const op=STATE.fopen.has(g.key)?"open":"";
+  // 组头一行摘要：默认收起，跟「按文件看」一样，41 组也能一屏扫完
+  return `<div class="fgrp${on?" sel":""} ${op}" id="fg_${i}">
+    <div class="fgh" onclick="toggleFolderOpen(${i})">
+      <span class="arw">▶</span>
+      <input type="checkbox"${on?" checked":""}
+             onclick="event.stopPropagation()"
+             onchange="toggleFolder(${i},this.checked)">
+      <span class="sz">${hs(d)}</span>
+      <span class="cnt">${g.drop_files} 个文件</span>
+      <span class="fgpath" title="${esc(g.drop)}">删 ${esc(g.drop)}</span>
+      <span class="sp"></span>
+      <span class="rc">可回收 ${hs(d)}</span>
+    </div>
+    <div class="fbody">
+      <div class="frow del">
+        <span class="fradio" title="删除这一份（整目录去重方向固定，不可切换）"></span>
+        <div class="fpath" title="${esc(g.drop)}">${esc(g.drop)}</div>
+        <div class="fcnt">${g.drop_files} 个文件</div>
+        <div class="fsz" style="color:var(--danger)">${hs(d)}</div>
+        <div class="fdv">${esc(driveOf(g.drop))}</div>
+        <div class="facts">
+          <button class="sm" title="在资源管理器中打开这个文件夹"
+            onclick="openLoc(decodeURIComponent('${encodeURIComponent(g.drop)}'))">位置</button>
+          <button class="sm" title="复制完整路径"
+            onclick="copyPath(decodeURIComponent('${encodeURIComponent(g.drop)}'))">复制</button>
+        </div>
+      </div>
+      <div class="frow kep">
+        <span class="fradio" title="保留这一份"></span>
+        <div class="fpath" title="${esc(g.keep)}">${esc(g.keep)}<span class="pill keep">保留</span>${g.extra_files>0?'<span class="pill more">多 '+g.extra_files+' 个</span>':''}</div>
+        <div class="fcnt">${g.keep_files} 个文件</div>
+        <div class="fsz" style="color:var(--ok)">${hs(g.keep_bytes||0)}</div>
+        <div class="fdv">${esc(driveOf(g.keep))}</div>
+        <div class="facts">
+          <button class="sm" title="在资源管理器中打开这个文件夹"
+            onclick="openLoc(decodeURIComponent('${encodeURIComponent(g.keep)}'))">位置</button>
+          <button class="sm" title="复制完整路径"
+            onclick="copyPath(decodeURIComponent('${encodeURIComponent(g.keep)}'))">复制</button>
+        </div>
+      </div>
+      <div class="fbar" title="绿色=这些文件在保留的那份里都有一模一样的一份；灰色=只有保留方才有">
+        <i class="m" style="width:${pct}%"></i><i class="e" style="width:${100-pct}%"></i>
+      </div>
+    </div>
+  </div>`;
+}
+/* 取路径盘符（E:\... → E:）；非本地路径返回空 */
+function driveOf(p){
+  const m=/^([A-Za-z]:)[\/\\]/.exec(p||"");
+  return m?m[1]:"";
+}
+
+/* 大小筛选后的可见列表：渲染与勾选/展开都基于它，避免索引错位 */
+function visibleFolders(){
+  const all=STATE.folders||[], m=(STATE.fmin||0)*1048576;
+  return m?all.filter(g=>(g.drop_bytes||0)>=m):all;
+}
+function setFolderMin(v){STATE.fmin=Math.max(0,Number(v)||0);renderFolders();}
+function quickFMin(mb){const el=$("fmin");if(el)el.value=mb;setFolderMin(mb);}
+function foldAllFolders(open){
+  STATE.fopen=open?new Set(visibleFolders().map(g=>g.key)):new Set();
+  renderFolders();
+}
+function toggleFolderOpen(i){
+  const g=(STATE.fvis||[])[i]; if(!g)return;
+  if(STATE.fopen.has(g.key))STATE.fopen.delete(g.key);else STATE.fopen.add(g.key);
+  const el=$("fg_"+i); if(el)el.classList.toggle("open",STATE.fopen.has(g.key));
+}
+function renderFolders(){
+  const all=STATE.folders||[], list=visibleFolders();
+  STATE.fvis=list;
+  if($("foldercount"))$("foldercount").textContent=list.length;
+  const box=$("folderlist"); if(!box)return;
+  if(!list.length){
+    $("fsummary").innerHTML="";
+    box.innerHTML='<div class="muted" style="padding:22px;text-align:center">'
+      +(all.length && STATE.fmin
+        ? "没有 ≥ "+hs(STATE.fmin*1048576)+" 的文件夹组（共 "+all.length
+          +" 组，把筛选调小试试）"
+        : (STATE.groups.length
+          ? "没有发现整目录重复（重复只散落在个别文件上，用「按文件看」处理）"
+          : "扫描完成后，这里会列出「整个文件夹在别处还有一份」的情况"))
+      +'</div>';
+    updFolderSel();return;
+  }
+  const bytes=list.reduce((a,g)=>a+(g.drop_bytes||0),0);
+  const files=list.reduce((a,g)=>a+(g.drop_files||0),0);
+  const shown=(STATE.fmin?"（已筛掉小于 "+hs(STATE.fmin*1048576)+" 的，共 "+all.length+" 组）":"");
+  $("fsummary").innerHTML=`
+    <div class="stat"><b>${list.length}</b><span>整个文件夹重复</span></div>
+    <div class="stat"><b>${files}</b><span>涉及文件数</span></div>
+    <div class="stat"><b style="color:var(--danger)">${hs(bytes)}</b><span>可整体回收</span></div>`
+    +(shown?`<div class="muted" style="align-self:center;font-size:12px">${shown}</div>`:"");
+  box.innerHTML=list.map(folderRow).join("");
+  updFolderSel();
+}
+
+function toggleFolder(i,on){
+  const g=(STATE.fvis||[])[i]; if(!g)return;
+  if(on)STATE.fsel.add(g.key); else STATE.fsel.delete(g.key);
+  const el=$("fg_"+i); if(el)el.classList.toggle("sel",on);
+  updFolderSel();
+}
+function selectAllFolders(on){
+  STATE.fsel=new Set(on?visibleFolders().map(g=>g.key):[]);
+  renderFolders();
+}
+function updFolderSel(){
+  const sel=(STATE.folders||[]).filter(g=>STATE.fsel.has(g.key));
+  const bytes=sel.reduce((a,g)=>a+(g.drop_bytes||0),0);
+  if($("fseltext"))$("fseltext").textContent=
+    sel.length?("已选 "+sel.length+" 个 · 回收 "+hs(bytes)):"已选 0 个";
+}
+
+async function checkFolderBlockers(groups){
+  const bad=[];
+  for(const g of groups){
+    try{
+      const r=await (await fetch("/api/folder-check",{method:"POST",
+        headers:JSONH,
+        body:JSON.stringify({path:g.drop})})).json();
+      if(r.others>0)bad.push({g,r});
+    }catch(e){}
+  }
+  return bad;
+}
+
+async function previewFolders(){
+  const sel=(STATE.folders||[]).filter(g=>STATE.fsel.has(g.key));
+  if(!sel.length){alert("先勾选要删除的文件夹");return;}
+  const r0=await fetch("/api/execute-folders",{method:"POST",
+    headers:JSONH,
+    body:JSON.stringify({keys:sel.map(g=>g.key),dry_run:true})});
+  if(r0.status===404){alert("当前运行的还是旧版本，没有整目录删除接口。");return;}
+  const res=await r0.json();
+  const rows=(res.results||[]).map(r=>r.ok
+    ? "  ✓ "+r.files+" 个文件 / "+hs(r.bytes)+"\n     "+r.drop
+    : "  ✗ "+r.drop+"\n     原因："+r.error);
+  alert("预览：将删除 "+sel.length+" 个文件夹\n\n"+rows.join("\n"));
+}
+
+async function execFolders(){
+  const sel=(STATE.folders||[]).filter(g=>STATE.fsel.has(g.key));
+  if(!sel.length){alert("先勾选要删除的文件夹");return;}
+  const bytes=sel.reduce((a,g)=>a+(g.drop_bytes||0),0);
+
+  const bad=await checkFolderBlockers(sel);
+  let force=false;
+  if(bad.length){
+    const lines=bad.slice(0,4).map(b=>"  "+b.g.drop
+      +"\n     夹带 "+b.r.others+" 个非媒体文件"
+      +(b.r.samples&&b.r.samples.length?"，如 "+b.r.samples[0].split(/[\\/]/).pop():""));
+    if(!confirm("有 "+bad.length+" 个文件夹里夹着非媒体文件（字幕/文档/种子等），\n"
+      +"整目录删会把它们一起删掉：\n\n"+lines.join("\n")
+      +"\n\n仍然删除这些文件夹吗？\n（点「取消」可以先自己进目录看一眼）"))return;
+    force=true;
+  }
+  if(!confirm("将从回收站删除 "+sel.length+" 个文件夹，共 "+hs(bytes)+"。\n\n"
+    +"里面每个文件在「保留」的那份里都有一模一样的一份，不会丢数据；\n"
+    +"删完仍可在回收站还原。\n\n"
+    +(bytes>20*1024*1024*1024
+      ? "⚠ 这一批比较大，回收站可能放不下。Windows 会再问你一次是否永久删除，"
+        +"那时先确认「保留」那份确实完好，再点「是」。\n\n"
+      : "")
+    +"确定继续？"))return;
+
+  const resp=await fetch("/api/execute-folders",{method:"POST",
+    headers:JSONH,
+    body:JSON.stringify({keys:sel.map(g=>g.key),force})});
+  if(resp.status===404){alert("当前运行的还是旧版本，没有整目录删除接口。");return;}
+  const res=await resp.json();
+  if(res.error){alert("删除失败："+res.error);return;}
+  // 用服务端回传的原始 key 精确移除；不再用 "d:"+r.drop 现拼（规范化差异
+  // 会让删成功却移不掉卡片，刷新后更是原地复活）
+  const okKeys=new Set((res.results||[]).filter(r=>r.ok).map(r=>r.key).filter(Boolean));
+  STATE.folders=(STATE.folders||[]).filter(g=>!okKeys.has(g.key));
+  STATE.fsel=new Set();
+  STATE.fopen=new Set();
+  renderFolders();
+  toast("已删除 "+(res.ok_count||0)+" 个文件夹，回收 "+hs(res.bytes||0));
+  const fail=(res.results||[]).filter(r=>!r.ok);
+  if(fail.length){
+    alert("有 "+fail.length+" 个没删成：\n\n"+fail.slice(0,8)
+      .map(r=>"  "+r.drop+"\n     "+r.error).join("\n\n"));
+  }
+  // 跨视图联动：文件夹删了，服务端已把这些目录里的文件从「按文件看」
+  // 的结果集里摘掉。这里重新拉一次结果，让文件视图和顶部统计（重复组/
+  // 可回收空间）跟着变，而不是只刷新文件夹视图那一块。
+  if(okKeys.size) await loadResults();
+  await refreshState();
+}
+
+async function stopScan(){
+  // 即时反馈：不让用户觉得"点了没反应"。真正的收尾由 poll() 在 busy 变
+  // false 后统一恢复按钮；这里先禁用按钮防止连点，并把文字改成停止中。
+  const b=$("btnstop"), t=$("ptext");
+  if(b){b.disabled=true;b.textContent="正在停止…";}
+  if(t)t.textContent="正在停止，等当前文件写完就停…";
+  try{
+    const r=await fetch("/api/stop",{method:"POST",headers:JSONH});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+  }catch(e){
+    if(b){b.disabled=false;b.textContent="停止";}
+    if(t)t.textContent="停止请求失败："+e;
+  }
+  // 兜底：万一服务端没把 busy 清掉（异常），5 秒后强制把按钮恢复，
+  // 避免界面永久卡在"正在停止"。
+  setTimeout(async()=>{
+    try{
+      const p=await (await fetch("/api/progress")).json();
+      if(p.busy){ if(b){b.disabled=false;b.textContent="停止";}
+        if(t)t.textContent="仍在收尾中，可再点一次「停止」"; }
+    }catch(e){}
+  },5000);
+}
+// 退出整个工具进程（"停止"只停扫描任务，进程还活着，所以必须单独给一个）
+async function quitApp(){
+  const tip=STATE.busy
+    ? "正在扫描/校验中，退出会中断当前任务。\n已算好的指纹都留在库里，下次打开可以续扫。\n\n确定退出？"
+    : "退出后工具进程会结束（指纹库保留），下次双击 exe 即可继续。\n\n确定退出？";
+  if(!confirm(tip))return;
+  try{
+    const r=await fetch("/api/quit",{method:"POST",
+      headers:JSONH,
+      body:JSON.stringify({force:true})});
+    if(r.status===404){
+      alert("当前运行的还是旧版本，没有退出接口。\n\n"
+        +"请在任务管理器里结束「视频图片去重工具.exe」，\n"
+        +"或换成 v1.9 以后的版本。");
+      return;
+    }
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){alert(d.error||("退出失败："+r.status));return;}
+  }catch(e){
+    // 进程收到指令后立刻退出，连接会被掐断，这里抛错是正常的
+  }
+  POLL&&clearInterval(POLL);
+  document.body.innerHTML='<div style="display:flex;align-items:center;'
+    +'justify-content:center;height:100vh;font:15px/1.9 system-ui,sans-serif;'
+    +'color:#5b6472;text-align:center"><div>'
+    +'<div style="font-size:22px;color:#1e2430;margin-bottom:12px">工具已退出</div>'
+    +'指纹库保留在 data 目录里，下次双击 exe 可以继续增量扫描。<br>'
+    +'这个标签页可以关掉了。</div></div>';
+  setTimeout(()=>{try{window.close();}catch(e){}},300);
+}
+// 页面被关掉/跳走时通知服务端：人走了，可以准备自动退出
+addEventListener("pagehide",()=>{
+  try{navigator.sendBeacon("/api/pagehide","{}");}catch(e){}
+});
+addEventListener("pageshow",()=>{
+  // 从前进/后退缓存里恢复时，重新告诉服务端"人还在"
+  try{fetch("/api/hello",{method:"POST",
+    headers:JSONH,body:"{}"});}catch(e){}
+});
+async function poll(){
+  try{
+    const p=await (await fetch("/api/progress")).json();
+    STATE.busy=!!p.busy;   // 供「退出工具」判断要不要提示中断
+    const s=p.scan||{};
+    const c=p.cross||{};
+    let msg=s.message||"", done=s.done||0, tot=s.total||0;
+    if(c.phase!=="idle"&&c.phase!=="done"){
+      msg=c.message||"跨盘匹配中…";done=c.done||0;tot=c.total||0;
+    }
+    // 校验阶段按"读了多少字节"算进度：按文件数算的话，一个大视频就能让
+    // 百分比一动不动好几分钟，看起来像卡死。
+    let pct=tot?Math.min(100,Math.round(done/tot*100)):0;
+    let extra="";
+    if(s.phase==="full"&&s.bytes_total>0){
+      pct=Math.min(100,Math.round((s.bytes_done||0)/s.bytes_total*100));
+      extra=" "+done+"/"+tot+" 个 · "+hs(s.bytes_done||0)+"/"+hs(s.bytes_total)
+           +(s.rate?" · "+(s.rate/1048576).toFixed(0)+" MB/s":"")
+           +(s.eta?" · 还需 "+dur(s.eta):"");
+      if(s.current)extra+=" · "+s.current.split(/[\\/]/).pop();
+    }else if(tot){
+      extra=" "+done+"/"+tot;
+    }
+    $("pbar").style.width=pct+"%";
+    if(p.busy){
+      DONE_HANDLED=false;
+      $("ptext").textContent=msg+extra;
+    }
+    // ★ 任务结束（不管 phase 是 done 还是 stopped）都要恢复按钮、更新文案。
+    //   以前只认 phase==="done"，而点「停止」时扫描中途 return，phase 停在
+    //   walk/group 之类，按钮一直灰着、文字不动 —— 看起来"点了没反应"。
+    else if(!p.busy){
+      const stopped=s.phase==="stopped";
+      $("ptext").textContent = stopped
+        ? (msg||"已停止（已算好的指纹已保留，可继续扫描）")
+        : (msg||"扫描完成");
+      $("btnscan").disabled=false;
+      const bs=$("btnstop"); if(bs){bs.disabled=false;bs.textContent="停止";}
+      if(stopped){
+        $("pbar").style.width=(tot&&done?Math.min(100,Math.round(done/tot*100)):0)+"%";
+        // 停止时只刷新日志/状态，不拉结果：中途结果可能是半成品，
+        // 覆盖掉上一次完整扫描的结果反而更糟。
+        await refreshState();
+      }
+      // ★ 只处理一次：服务端的 phase 会一直停在 done，如果这里每轮都
+      //   重新拉结果，操作日志会被服务端日志冲掉（预览清单、执行摘要在
+      //   1 秒内消失），完整性标记也会不停闪。
+      else if(!DONE_HANDLED){
+        DONE_HANDLED=true;
+        const mode=p.mode||"dup";
+        if(mode==="bad"){await loadBad();showResultPanel("bad");}
+        else{await loadResults();showResultPanel("dup");}
+        await refreshState();
+      }
+    }
+    // 扫描结束后，后台完整性校验进度同步到界面（仅去重模式有）
+    if(!p.busy && SCAN_MODE==="dup" &&
+       (STATE.groups.length||STATE.cross.length) && !INTEG_SYNCED){
+      syncIntegrity();
+    }
+  }catch(e){}
+}
+
+/* ---------------- 结果 ---------------- */
+async function loadResults(){
+  const r=await (await fetch("/api/results")).json();
+  STATE.groups=r.groups||[];STATE.cross=r.cross||[];
+  STATE.folders=r.folders||[];
+  STATE.fsel=new Set();
+  STATE.fopen=new Set();
+  STATE.fmin=0;
+  if($("fmin"))$("fmin").value="";
+  window.__integ={};            // 新一轮结果，清空旧标记
+  INTEG_SYNCED=false;
+  render();
+  renderFolders();
+  if(r.logs&&r.logs.length)$("log").textContent=r.logs.join("\n");
+}
+function render(){
+  const total=STATE.groups.length+STATE.cross.length;
+  const all=visibleGroups();
+  const box=$("groups");
+  const b=$("btnoc");
+  if(b)b.classList.toggle("on",!!STATE.onlyCross);
+  const fb=$("filterbar");
+  if(fb){
+    fb.innerHTML=STATE.onlyCross
+      ?`<div class="hint blue">
+          <span class="chip v">只看跨盘</span>
+          <span class="fbtext">当前只显示 <b>${all.length}</b> 个跨盘组（全部结果 ${total} 组）</span>
+          <button class="sm" onclick="toggleOnlyCross()">显示全部</button>
+        </div>`:"";
+  }
+  if(!all.length){
+    box.innerHTML='<div class="muted" style="padding:26px;text-align:center">'
+      +(STATE.onlyCross?('当前没有跨盘组（全部结果 '+total+' 组）。点「显示全部」看其它重复。')
+        :(STATE.minSize?'没有大于 ' + hs(STATE.minSize) + ' 的重复组，把筛选条件调小试试'
+                       :'未发现重复文件'))
+      +'</div>';
+    $("actionbar").classList.add("hidden");
+    $("summary").innerHTML="";
+    $("sumtext").textContent="";
+    return;
+  }
+  let bytes=0,files=0;
+  all.forEach(g=>{bytes+=g.reclaimable;
+    files+=(g.alive_count==null?g.count:g.alive_count);});
+  $("summary").innerHTML=`
+    <div class="stat"><b>${all.length}</b><span>重复组</span></div>
+    <div class="stat"><b>${files}</b><span>重复文件数</span></div>
+    <div class="stat"><b style="color:var(--danger)">${hs(bytes)}</b><span>可回收空间</span></div>
+    <div class="stat"><b>${STATE.cross.length}</b><span>与历史库比对命中</span></div>`;
+  $("sumtext").textContent=(STATE.onlyCross?"跨盘 "+all.length+" 组 / ":"共 "+all.length+" 组")
+    +(STATE.minSize?"（已筛掉小于 "+hs(STATE.minSize)+" 的）":"");
+  $("scaninfo").innerHTML = `<div class="muted" style="margin-top:9px">
+    仅统计视频与图片；同一份数据的硬链接不会被当作重复。
+    标记「跨盘」的组表示同一文件在不同磁盘上都有副本。
+  </div>`;
+  const show=all.slice(0,STATE.page);
+  box.innerHTML=show.map(g=>groupHtml(g)).join("")+moreHtml(all.length,show.length);
+  updSel();
+}
+/* 当前要显示的组：先按大小筛选，再按「只看跨盘」筛选。
+   ★ 「只看跨盘」是**过滤视图**，不是"把跨盘项全勾上"——
+     用户要的是眼前只剩跨盘的那几组，其它先藏起来（勾选动作交给「全选已显示」）。*/
+function visibleGroups(){
+  let all=STATE.groups.concat(STATE.cross)
+    .filter(g=>(g.size||0)>=(STATE.minSize||0));
+  if(STATE.onlyCross)all=all.filter(g=>!!g.cross_volume);
+  return all;
+}
+/* 底部「加载更多」：默认只画 200 组，避免上万组把浏览器压死 */
+function moreHtml(total,shown){
+  if(shown>=total)return "";
+  return `<div class="muted" style="padding:14px;text-align:center">
+    已显示前 ${shown} / ${total} 组（按大小从大到小）
+    <button class="sm" style="margin-left:10px" onclick="loadMore()">再加载 ${PAGE_STEP} 组</button>
+    <button class="sm" style="margin-left:6px" onclick="loadAll()">全部加载（组很多时会变慢）</button>
+  </div>`;
+}
+function loadMore(){STATE.page+=PAGE_STEP;render();}
+function loadAll(){STATE.page=1e9;render();}
+function quickMin(mb){const el=$("minsz");if(el)el.value=mb;setMinSize(mb);}
+function setMinSize(v){
+  const mb=parseFloat(v)||0;
+  STATE.minSize=Math.max(0,Math.round(mb*1048576));
+  STATE.page=PAGE_STEP;
+  render();
+}
+/* key 可能含 : 等字符，做 DOM id 时要转义 */
+function domId(key){return "grp_"+encodeURIComponent(key);}
+function rawKey(id){return decodeURIComponent(id.replace(/^grp_/,""));}
+function groupHtml(g){
+  const sel=selectedKeys().has(g.key)?"sel":"";
+  const open=openSet().has(g.key)?"open":"";
+  const keeper=pickKeeper(g);
+  const files=g.files.map((f,i)=>{
+    const isKeep=f.path===keeper;
+    const badge=f.offline?'<span class="pill hd" title="这块盘当前没插上，无法核对">未插盘</span>':
+      (f.missing?'<span class="pill hd" title="这条记录已经被删除或移走">已移走</span>':
+      (f.from_history?'<span class="pill">历史</span>':
+      (isKeep?'<span class="pill keep">保留</span>':'')));
+    const ep=encodeURIComponent(f.path);
+    return `<div class="file ${isKeep?"keep":""}">
+      <input type="radio" name="k_${encodeURIComponent(g.key)}" ${isKeep?"checked":""}
+        onchange="setKeeper(decodeURIComponent('${encodeURIComponent(g.key)}'),${i})" title="保留这一份">
+      <div class="pth" title="${esc(f.path)}">${esc(f.path)}${badge}</div>
+      <div class="tm">${esc(f.mtime_h||"")}</div>
+      <div class="dv">${esc(f.drive||"")}</div>
+      <div class="integ" data-path="${ep}">${integHtml(ep)}</div>
+      <div class="acts">
+        <button class="sm" title="弹出窗口预览这张图/这段视频"
+          onclick="previewFile(decodeURIComponent('${ep}'))">预览</button>
+        <button class="sm" title="在资源管理器中打开并选中该文件"
+          onclick="openLoc(decodeURIComponent('${ep}'))">位置</button>
+        <button class="sm" title="复制完整路径"
+          onclick="copyPath(decodeURIComponent('${ep}'))">复制</button>
+      </div>
+    </div>`;
+  }).join("");
+  const cross=g.cross_volume?'<span class="chip v">跨盘</span>':"";
+  const kind=g.kind==="video"?'<span class="chip">视频</span>':'<span class="chip i">图片</span>';
+  const hl=g.hardlink_skipped?`<span class="chip" title="硬链接是同一份数据，未计入重复">硬链接 ${g.hardlink_skipped} 个已排除</span>`:"";
+  const ichip=groupIntegChip(g);
+  return `<div class="grp ${sel} ${open}" id="${domId(g.key)}">
+    <div class="gh" onclick="toggleGroup(decodeURIComponent('${encodeURIComponent(g.key)}'))">
+      <span class="arw">▶</span>
+      <input type="checkbox" ${sel?"checked":""} onclick="event.stopPropagation()"
+        onchange="toggleSel(decodeURIComponent('${encodeURIComponent(g.key)}'),this.checked)">
+      <span class="sz">${esc(g.size_h)}</span>
+      <span class="cnt" title="${(g.alive_count!=null&&g.alive_count<g.count)?('其中 '+(g.count-g.alive_count)+' 份未插盘或已移走，当前无法处理'):''}">${g.count} 份${(g.alive_count!=null&&g.alive_count<g.count)?('（可处理 '+g.alive_count+'）'):''}</span>
+      ${kind}${cross}${hl}<span class="integ-chip" data-key="${encodeURIComponent(g.key)}">${ichip}</span>
+      <span class="sp"></span>
+      <span class="rc">可回收 ${esc(g.reclaimable_h)}</span>
+    </div>
+    <div class="files">${files}</div>
+  </div>`;
+}
+/* 保留策略：默认 mtime 最新（优先在"确实还在"的副本里挑） */
+function pickKeeper(g){
+  let ks=keeperMap();let k=ks[g.key];
+  if(k!=null&&g.files[k])return g.files[k].path;
+  let cand=[];
+  // 未插盘/已移走的不参与默认保留：选它当保留方，执行时整组会被跳过
+  g.files.forEach((f,i)=>{if(!f.missing&&!f.offline)cand.push(i);});
+  if(!cand.length)cand=g.files.map((f,i)=>i);
+  let best=cand[0];
+  cand.forEach(i=>{if((g.files[i].mtime||0)>(g.files[best].mtime||0))best=i;});
+  return g.files[best].path;
+}
+function keeperMap(){
+  if(!window.__km)window.__km={};
+  return window.__km;
+}
+function setKeeper(key,i){keeperMap()[key]=i;render();}
+function selectedKeys(){
+  let s=new Set();
+  document.querySelectorAll(".grp").forEach(el=>{
+    const cb=el.querySelector(".gh input[type=checkbox]");
+    if(cb&&cb.checked)s.add(rawKey(el.id));
+  });
+  return s;
+}
+/* ★ 删除执行后必须显式清空勾选：selectedKeys() 从 DOM 复选框读状态，
+   render() 重建 innerHTML 之前会先用它算 sel，旧勾选会被带回新 DOM，
+   于是已执行完的组看起来"还在、还勾着"（和整目录视图同一个坑）。 */
+function clearGroupSel(){
+  document.querySelectorAll(".grp .gh input[type=checkbox]")
+    .forEach(c=>{c.checked=false;});
+  if(window.__sel)window.__sel.clear();
+  updSel();
+}
+function openSet(){if(!window.__os)window.__os=new Set();return window.__os;}
+function toggleGroup(key){
+  let os=openSet();
+  if(os.has(key))os.delete(key);else os.add(key);
+  render();
+}
+function toggleAll(on){
+  window.__os=openSet();
+  document.querySelectorAll(".grp").forEach(el=>{
+    const k=rawKey(el.id);
+    if(on)window.__os.add(k);else window.__os.delete(k);
+  });
+  render();
+}
+function toggleSel(key,on){
+  if(on){if(!window.__sel)window.__sel=new Set();window.__sel.add(key);}
+  else if(window.__sel)window.__sel.delete(key);
+  const el=$(domId(key));
+  if(el)el.classList.toggle("sel",on);
+  updSel();
+}
+function selectAll(on){
+  document.querySelectorAll(".grp").forEach(el=>{
+    const cb=el.querySelector(".gh input[type=checkbox]");
+    if(cb){cb.checked=on;toggleSel(rawKey(el.id),on);}
+  });
+}
+/* ★ 「只看跨盘」= 过滤视图（其它组先藏起来），不是"把跨盘组全勾上"。
+   勾选交给「全选已显示」：先筛出跨盘组，再一键全选，语义才不混。 */
+function toggleOnlyCross(){
+  STATE.onlyCross=!STATE.onlyCross;
+  STATE.page=PAGE_STEP;
+  render();
+  if(STATE.onlyCross){
+    const n=visibleGroups().length;
+    toast("只看跨盘：已隐藏其它 "+(STATE.groups.length+STATE.cross.length-n)
+      +" 组，当前显示 "+n+" 组");
+  }
+}
+/* 用别的软件删过文件 / 上一次删除没刷新时，把结果和磁盘对一遍 */
+async function resyncDisk(){
+  try{
+    const r=await (await fetch("/api/resync",{method:"POST",
+      headers:JSONH,body:"{}"})).json();
+    if(r.error){alert(r.error);return;}
+    await loadResults();
+    await refreshState();
+    toast("已同步磁盘状态：移除 "+r.files_missing+" 条已不存在的记录，"
+      +"重复组 "+r.groups_before+" → "+r.groups_after);
+  }catch(e){alert("同步失败："+e);}
+}
+function setMode(m){
+  MODE=m;
+  $("mode1").classList.toggle("on",m==="keep_newest");
+  $("mode2").classList.toggle("on",m==="backup_copy");
+  $("backupdir").style.display=(m==="backup_copy")?"block":"none";
+}
+/* ---------------- 扫描模式（去重 / 坏文件清单） ---------------- */
+function setScanMode(m){
+  SCAN_MODE=m;
+  $("m_dup").classList.toggle("on",m==="dup");
+  $("m_bad").classList.toggle("on",m==="bad");
+  showResultPanel(m);
+}
+/* ---------------- 校验强度（快速采样 / 严格全量） ---------------- */
+let VERIFY="fast";
+function setVerify(v){
+  VERIFY=v;
+  $("v_fast").classList.toggle("on",v==="fast");
+  $("v_strict").classList.toggle("on",v==="strict");
+  $("hint_verify").textContent = v==="fast"
+    ? "快速：大小相同 + 均匀 12 个采样点全一致才算重复，每个文件只读 1.5MB。600MB 的视频从读 600MB 降到 1.5MB。"
+    : "严格：逐字节 SHA256 全量比对，100% 确证。代价是要把候选文件整个读一遍，机械盘上动辄几小时。";
+}
+function showResultPanel(mode){
+  $("dupPanel").classList.toggle("hidden",mode!=="dup");
+  $("badPanel").classList.toggle("hidden",mode!=="bad");
+  if(mode!=="dup")$("actionbar").classList.add("hidden");
+}
+async function loadBad(){
+  const r=await (await fetch("/api/badfiles")).json();
+  STATE.badfiles=r.files||[];
+  renderBad();
+}
+function renderBad(){
+  const box=$("badlist");
+  const fs=STATE.badfiles||[];
+  $("badcount").textContent="共 "+fs.length+" 个";
+  if(!fs.length){
+    box.innerHTML='<div class="muted" style="padding:26px;text-align:center">未发现结构异常的文件</div>';
+    return;
+  }
+  box.innerHTML=fs.map(f=>{
+    const ep=encodeURIComponent(f.path);
+    const pill=f.status==="bad"
+      ?'<span class="pill" style="background:#fee2e2;color:#b91c1c">损坏</span>'
+      :'<span class="pill" style="background:#fef3c7;color:#b45309">疑似损坏</span>';
+    return `<div class="file" style="grid-template-columns:22px 1fr 92px 64px 150px">
+      <input type="checkbox" class="badsel" value="${ep}"
+        title="勾选后点「移到回收站」清理">
+      <div class="pth" title="${esc(f.path)}">${pill} ${esc(f.path)}</div>
+      <div class="tm">${esc(util_hs(f.size))}</div>
+      <div class="dv">${esc(f.kind==="video"?"视频":"图片")}</div>
+      <div class="acts">
+        <button class="sm" title="弹出窗口预览"
+          onclick="previewFile(decodeURIComponent('${ep}'))">预览</button>
+        <button class="sm" title="在资源管理器中定位"
+          onclick="openLoc(decodeURIComponent('${ep}'))">位置</button>
+        <button class="sm" title="复制完整路径"
+          onclick="copyPath(decodeURIComponent('${ep}'))">复制</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+async function exportBad(){
+  const fs=STATE.badfiles||[];
+  if(!fs.length){alert("没有可导出的内容");return;}
+  let txt="路径\t大小\t类型\t状态\t说明\n";
+  fs.forEach(f=>{
+    txt+=[f.path,""+f.size,
+      f.kind==="video"?"视频":"图片",f.status,f.detail].join("\t")+"\n";
+  });
+  const blob=new Blob(["\ufeff"+txt],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="坏文件清单_"+new Date().toISOString().slice(0,10)+".tsv";
+  a.click();
+}
+function badSelectAll(on){
+  document.querySelectorAll("#badlist .badsel").forEach(c=>c.checked=on);
+}
+function badSelected(){
+  return Array.from(document.querySelectorAll("#badlist .badsel:checked"))
+    .map(c=>decodeURIComponent(c.value));
+}
+async function recycleBad(){
+  const paths=badSelected();
+  if(!paths.length){alert("请先勾选要移到回收站的文件");return;}
+  if(!confirm("将把选中的 "+paths.length+" 个文件移入【回收站】。\n"
+    +"回收站里的文件可随时还原，确定继续？"))return;
+  try{
+    const r=await (await fetch("/api/badfiles_recycle",{method:"POST",
+      headers:JSONH,
+      body:JSON.stringify({paths})})).json();
+    if(r.error){alert(r.error);return;}
+    const ok=r.ok||0, err=(r.failed||[]).length;
+    const rec=new Set(r.recycled||[]);
+    STATE.badfiles=(STATE.badfiles||[]).filter(f=>!rec.has(f.path));
+    renderBad();
+    alert("已移入回收站 "+ok+" 个"+(err?"，失败 "+err+" 个（详情见下方日志）":"")
+      +"\n（回收站内可随时还原）");
+  }catch(e){alert("操作失败："+e);}
+}
+function updSel(){
+  const keys=selectedKeys();
+  const all=STATE.groups.concat(STATE.cross);
+  let bytes=0;
+  all.forEach(g=>{if(keys.has(g.key))bytes+=g.reclaimable;});
+  $("selcount").textContent="已选 "+keys.size+" 组";
+  $("selbytes").textContent="可回收 "+hs(bytes);
+  $("actionbar").classList.toggle("hidden",keys.size===0);
+}
+
+/* ---------------- 线程数建议 ---------------- */
+let HOST={cpus:0,media:{},disks:{}};
+function recWorkers(){
+  const roots=selectedRoots();
+  const seen={};
+  let total=0;
+  roots.forEach(r=>{
+    const ch=(r||"C")[0].toUpperCase();
+    const dn=HOST.disks?HOST.disks[ch]:undefined;
+    // 按物理盘去重：C: 和 D: 常是同一块盘的两个分区，按盘符算会开出双倍并发
+    const key=(dn!==undefined&&dn!==null)?("d"+dn):("l"+ch);
+    if(seen[key])return;
+    seen[key]=1;
+    total += ((HOST.media||{})[ch]==="ssd") ? 8 : 6;
+  });
+  if(!roots.length)total=6;
+  const cpus=HOST.cpus||8;
+  return Math.max(2,Math.min(cpus,total));
+}
+function updateWorkerHint(){
+  if(!HOST.cpus)return;
+  const rec=recWorkers(), sel=$("workers");
+  if(Array.from(sel.options).some(o=>o.value===String(rec)))sel.value=String(rec);
+  const ssd=selectedRoots().some(r=>((HOST.media||{})[(r||"C")[0].toUpperCase()])==="ssd");
+  $("whint").textContent="（"+HOST.cpus+" 核，建议 "+rec+"；"
+    +(ssd?"含固态盘，越多越快":"机械盘受寻道限制，再加线程也不会更快")+"）";
+}
+function onDrivesChanged(){
+  updateWorkerHint();
+  updSel();
+}
+
+/* ---------------- 执行 ---------------- */
+/* 把界面上"保留这一份"的单选结果收集成 {组key: 路径}，后端据此决定留哪份 */
+function keeperMapOf(keys){
+  const want=new Set(keys), m={};
+  STATE.groups.concat(STATE.cross).forEach(g=>{
+    if(want.has(g.key))m[g.key]=pickKeeper(g);
+  });
+  return m;
+}
+async function dryRun(){
+  const keys=Array.from(selectedKeys());
+  if(!keys.length)return;
+  const body={keys,mode:MODE,backup_dir:$("backupdir").value,dry_run:true,
+    keepers:keeperMapOf(keys)};
+  const r=await (await fetch("/api/execute",{method:"POST",
+    headers:JSONH,body:JSON.stringify(body)})).json();
+  let n=0,by=0,acts=[];
+  (r.results||[]).forEach(x=>(x.actions||[]).forEach(a=>{
+    n++;by+=a.size||0;acts.push(a);}));
+  let msg="【预览，未做任何改动】\n将处理 "+r.groups+" 组，涉及 "+n+" 个文件，可回收 "+hs(by)+"\n\n";
+  acts.slice(0,40).forEach(a=>{
+    msg+=(a.action==="backup"?"备份→ ":"删除→ ")+a.src;
+    if(a.dst&&a.action==="backup")msg+="  ⇒  "+a.dst;
+    msg+="\n";
+  });
+  if(acts.length>40)msg+="… 还有 "+(acts.length-40)+" 项\n";
+  $("log").textContent=msg;
+  $("log").scrollTop=0;
+  toast("【预览】将要执行的操作已写入下方「操作日志」面板，未改动任何文件");
+}
+async function doExecute(){
+  const keySet=selectedKeys();
+  const keys=Array.from(keySet);
+  if(!keys.length)return;
+  const bd=$("backupdir").value.trim();
+  if(MODE==="backup_copy"&&!bd){
+    alert("请先填写备份目录");return;
+  }
+  const all=STATE.groups.concat(STATE.cross);
+  let bytes=0;all.forEach(g=>{if(keySet.has(g.key))bytes+=g.reclaimable;});
+  const msg=MODE==="backup_copy"
+    ?("将处理 "+keySet.size+" 组，回收 "+hs(bytes)+"，并在\n"+bd+"\n额外保留一份异地备份。\n\n重复文件会移入【回收站】，可随时还原。\n确定继续？")
+    :("将处理 "+keySet.size+" 组，回收 "+hs(bytes)+"。\n\n重复文件会移入【回收站】，可随时还原。\n确定继续？");
+  if(!confirm(msg))return;
+  const body={keys,mode:MODE,backup_dir:bd,dry_run:false,
+    clean_empty:!!($("cleanempty")&&$("cleanempty").checked),
+    keepers:keeperMapOf(keys)};
+  const r=await (await fetch("/api/execute",{method:"POST",
+    headers:JSONH,body:JSON.stringify(body)})).json();
+  if(r.error){alert(r.error);return;}
+  // 先清勾选再刷结果：否则 render() 会用旧 DOM 的勾选状态重建，
+  // 被删的组会在新列表里继续保持"选中"外观。
+  clearGroupSel();
+  let ok=0,err=0,skip=0,gone=[];
+  const errs=[];
+  (r.results||[]).forEach(x=>{
+    if(!x.ok&&x.error)errs.push(x.error);
+    (x.actions||[]).forEach(a=>{
+      if(a.result==="ok"){
+        ok++;
+        if(a.action==="delete"||a.action==="quarantine"||a.action==="backup")
+          gone.push(a.src);
+      }
+      else if(a.result==="skip")skip++;
+      else err++;
+    });
+  });
+  // ★ 服务端已经把删掉的组摘掉了，但界面要"立刻"跟上：先用这次实际删掉的
+  //   路径在本地裁一遍并重画，再拉服务端结果做最终对齐。否则从点确认到结果
+  //   回来这一两秒里，卡片还在、点「位置」却说文件不存在。
+  applyGonePaths(gone);
+  render();
+  await loadResults();
+  await refreshState();
+  $("log").textContent="执行完成：成功 "+ok+" 项"+
+    (skip?"，跳过 "+skip+" 项（文件已不存在）":"")+
+    (err?"，失败 "+err+" 项":"")+
+    (errs.length?"，跳过 "+errs.length+" 组（"+errs[0]+"）":"")+
+    "，共回收 "+hs(r.reclaimed||0)+
+    (r.empty_dirs_removed?"，清理空文件夹 "+r.empty_dirs_removed+" 个":"")+
+    "\n"+$("log").textContent;
+  if(errs.length)toast("有 "+errs.length+" 组被跳过："+errs[0]);
+}
+/* 按"已经删掉的路径"裁剪本地结果集：组内不足 2 份就不是重复组了 */
+function applyGonePaths(gone){
+  if(!gone||!gone.length)return;
+  const norm=p=>String(p).toLowerCase().replace(/\//g,"\\");
+  const s=new Set(gone.map(norm));
+  const filt=arr=>arr.map(g=>{
+      const files=g.files.filter(f=>!s.has(norm(f.path)));
+      if(files.length<2)return null;
+      if(files.length===g.files.length)return g;
+      const aliveN=files.filter(f=>!f.missing&&!f.offline).length;
+      const rec=g.size*Math.max(0,aliveN-1);
+      return Object.assign({},g,{files,count:files.length,alive_count:aliveN,
+        reclaimable:rec,reclaimable_h:hs(rec)});
+    }).filter(Boolean);
+  STATE.groups=filt(STATE.groups);
+  STATE.cross=filt(STATE.cross);
+}
+async function exportCsv(){
+  const r=await (await fetch("/api/export",{method:"POST",
+    headers:JSONH,body:JSON.stringify({})})).json();
+  if(!r.text){alert("没有可导出的内容");return;}
+  const blob=new Blob(["\ufeff"+r.text],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="去重清单_"+new Date().toISOString().slice(0,10)+".tsv";
+  a.click();
+}
+/* ---------------- 完整性标记 ---------------- */
+function integHtml(enc){
+  const st=window.__integ[enc];
+  if(!st)return '<span class="muted" style="font-size:10px">…</span>';
+  if(st.status==="bad")
+    return '<span class="pill" style="background:#fee2e2;color:#b91c1c" title="'+esc(st.detail)+'">损坏</span>';
+  if(st.status==="warn")
+    return '<span class="pill" style="background:#fef3c7;color:#b45309" title="'+esc(st.detail)+'">疑似损坏</span>';
+  return "";
+}
+function groupIntegChip(g){
+  let bad=0,warn=0;
+  g.files.forEach(f=>{
+    const st=window.__integ[encodeURIComponent(f.path)];
+    if(st){if(st.status==="bad")bad++;else if(st.status==="warn")warn++;}
+  });
+  if(bad)return '<span class="chip bad" title="本组全部为同一文件的副本，损坏则整组都是废片">⚠ 含损坏文件</span>';
+  if(warn)return '<span class="chip warn" title="本组文件结构疑似异常，建议先确认能否播放">⚠ 疑似损坏</span>';
+  return "";
+}
+async function syncIntegrity(){
+  if(!STATE.groups.length && !STATE.cross.length)return;
+  // ★ 节流：以前每 700ms 拉一次 3.8MB 的完整性结果，还要对着 1.5 万个
+  //   DOM 节点做 O(n²) 查找，浏览器直接被拖死。现在 2 秒一次、只在
+  //   结果真的变了时才重画。
+  const now=Date.now();
+  if(now-INTEG_T0<2000)return;
+  INTEG_T0=now;
+  try{
+    const d=await (await fetch("/api/integrity")).json();
+    const res=d.results||{};
+    let changed=false;
+    Object.keys(res).forEach(enc=>{
+      const old=window.__integ[enc];
+      if(!old||old.status!==res[enc].status){window.__integ[enc]=res[enc];changed=true;}
+    });
+    if(changed){
+      document.querySelectorAll(".integ").forEach(el=>{
+        const enc=el.dataset.path;
+        if(window.__integ[enc])el.innerHTML=integHtml(enc);
+      });
+      // key -> 组 的索引只建一次；原来是每个组头都去 7651 个组里线性查找
+      if(!window.__gmap||window.__gmapN!==STATE.groups.length+STATE.cross.length){
+        window.__gmap=new Map();
+        STATE.groups.concat(STATE.cross).forEach(g=>window.__gmap.set(g.key,g));
+        window.__gmapN=STATE.groups.length+STATE.cross.length;
+      }
+      document.querySelectorAll(".integ-chip").forEach(el=>{
+        const g=window.__gmap.get(decodeURIComponent(el.dataset.key));
+        if(g)el.innerHTML=groupIntegChip(g);
+      });
+    }
+    const stat=$("integstat");
+    if(stat){
+      if(d.busy){
+        stat.textContent="完整性校验中 "+d.done+"/"+d.total;
+        INTEG_SYNCED=false;
+      }else if(d.total>0){
+        stat.textContent="完整性校验完成";
+        INTEG_SYNCED=true;
+      }
+    }
+  }catch(e){}
+}
+function clearLog(){$("log").textContent="";}
+
+/* ---------------- 媒体预览 / 定位 / 复制 ---------------- */
+const IMG_EXT=["jpg","jpeg","jfif","png","gif","webp","bmp","ico","tif","tiff","avif"];
+const VID_EXT=["mp4","m4v","webm","mov","mkv","ts","3gp","mpg","mpeg","flv","wmv","avi"];
+let PV_PATH="";
+function curPath(){return PV_PATH;}
+function extOf(p){return (String(p).split(".").pop()||"").toLowerCase();}
+function previewFile(p){
+  PV_PATH=p;
+  $("pvpath").textContent=p;
+  const src="/api/file?path="+encodeURIComponent(p);
+  const e=extOf(p);
+  if(IMG_EXT.indexOf(e)>=0){
+    $("pvbody").innerHTML='<img src="'+src+'" onerror="pvFail()">';
+  }else if(VID_EXT.indexOf(e)>=0){
+    $("pvbody").innerHTML='<video src="'+src+'" controls autoplay></video>';
+  }else{
+    $("pvbody").innerHTML='<div style="color:#cbd5e1;font-size:13px;padding:26px;text-align:center">'+
+      '浏览器预览不了 .'+esc(e)+' 格式<br>请用下方「打开所在位置」查看原文件</div>';
+  }
+  $("pv").classList.remove("hidden");
+}
+function pvFail(){
+  $("pvbody").innerHTML='<div style="color:#cbd5e1;font-size:13px;padding:26px;text-align:center">'+
+    '预览加载失败：文件可能不在这台电脑上，或格式不支持<br>用下方「打开所在位置」查看原文件</div>';
+}
+function closePv(){
+  $("pv").classList.add("hidden");
+  $("pvbody").innerHTML="";   /* 同时停掉正在播放的视频 */
+}
+async function openLoc(p){
+  const r=await (await fetch("/api/open_folder",{method:"POST",
+    headers:JSONH,
+    body:JSON.stringify({path:p})})).json();
+  if(r.error)alert("打开位置失败："+r.error+"\n（如果文件在移动硬盘上，先把盘插上）");
+  else toast("已在资源管理器中定位");
+}
+function copyPath(p){
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(p).then(()=>toast("路径已复制"),
+      ()=>fallbackCopy(p));
+  }else fallbackCopy(p);
+}
+function fallbackCopy(p){
+  const ta=document.createElement("textarea");
+  ta.value=p;document.body.appendChild(ta);ta.select();
+  try{document.execCommand("copy");toast("路径已复制");}catch(e){}
+  document.body.removeChild(ta);
+}
+function toast(msg){
+  const t=document.createElement("div");
+  t.textContent=msg;
+  t.style.cssText="position:fixed;left:50%;top:16px;transform:translateX(-50%);"+
+    "background:#1e2430;color:#fff;padding:7px 16px;border-radius:8px;"+
+    "font-size:13px;z-index:99;box-shadow:0 4px 14px rgba(0,0,0,.3)";
+  document.body.appendChild(t);
+  setTimeout(()=>t.remove(),1500);
+}
+init();
+</script>
+</body>
+</html>

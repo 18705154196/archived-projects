@@ -1,0 +1,684 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-11-26",
+  "owner": "archive-maintainer",
+  "repo": "archived-projects-backup",
+  "site_url": "archived-project-skills-05522.app.workbuddy.host",
+  "categories": [
+    "工具",
+    "下载与网络",
+    "媒体",
+    "归档脚本"
+  ],
+  "projects": [
+    {
+      "slug": "qq-video-collector",
+      "name": "QQ 群视频自动归集器",
+      "category": "下载与网络",
+      "purpose": "本地消息流媒体归集工具，按分组与日期归档，需手动授权后运行。",
+      "purpose_detail": "本地消息流媒体归集工具，按分组与日期归档，需手动授权后运行。",
+      "tech": [
+        "Python 3",
+        "Node.js",
+        "OneBot v11",
+        "本地 Web 面板",
+        "标准库为主"
+      ],
+      "archive_files": [
+        "QQ视频归集器-portable-20261022.zip"
+      ],
+      "archive_bytes": 1018648623,
+      "archive_size": "约 971.4 MB",
+      "archive_label": "约 971.4 MB",
+      "launch": "顶层为启动器与部署脚本；src/qqvc/ 为 Python 主程序；proto/ 为 Node 协议端；tests/ 为自测脚本。 双击「启动.cmd」→ 选择账号 → 手动扫码授权 → 校验账号一致后开始归集；面板随浏览器打开。换机先跑「打包便携版.py」再执行「install.bat」。",
+      "depends": "需 Python 3 与 Node.js；可选 Python 依赖见 requirements.txt，Node 依赖见 proto/package.json。第三方客户端内核与运行时不在本站。",
+      "notes": "必须手动选择账号并扫码授权；程序不提供自动登录，也不包含任何登录凭证。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "按分组与日期归档本地媒体",
+        "支持嵌套转发内容的递归提取",
+        "账号手动授权 + 三重一致性校验",
+        "本地 Web 控制面板查看进度与统计"
+      ],
+      "public_layout": "顶层为启动器与部署脚本；src/qqvc/ 为 Python 主程序；proto/ 为 Node 协议端；tests/ 为自测脚本。 双击「启动.cmd」→ 选择账号 → 手动扫码授权 → 校验账号一致后开始归集；面板随浏览器打开。换机先跑「打包便携版.py」再执行「install.bat」。",
+      "public_depends": "需 Python 3 与 Node.js；可选 Python 依赖见 requirements.txt，Node 依赖见 proto/package.json。第三方客户端内核与运行时不在本站。",
+      "public_notes": "必须手动选择账号并扫码授权；程序不提供自动登录，也不包含任何登录凭证。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "image-sorter",
+      "name": "图片分类整理器",
+      "category": "媒体",
+      "purpose": "离线图片内容分类与重复归并工具，附带人工核对页生成脚本。",
+      "purpose_detail": "离线图片内容分类与重复归并工具，附带人工核对页生成脚本。",
+      "tech": [
+        "Python 3",
+        "PySide6 / Qt",
+        "ONNX Runtime (CPU)",
+        "CLIP / ViT 本地模型",
+        "SQLite",
+        "HTML 报告"
+      ],
+      "archive_files": [
+        "图片分类整理器_20261026/"
+      ],
+      "archive_bytes": 979288397,
+      "archive_size": "约 933.9 MB",
+      "archive_label": "约 933.9 MB",
+      "launch": "gui/ 为界面与调度，tools/ 为分类、去重、报告与诊断脚本，packaging/ 为打包脚本。 源码入口为 gui/app.py 与 tools/sort_all.py；归档便携版原为双击主程序 exe 的四步流程（扫描 → 分类 → 核对 → 归档）。",
+      "depends": "需自备本地模型权重与 onnxruntime / PySide6 / OpenCV；模型与运行时不公开。",
+      "notes": "并发建议 2 进程 × 3 线程；扫描与分类阶段只读，归档需显式确认。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "本地模型离线分类，不联网",
+        "断点续跑与看门狗自愈",
+        "重复图按分辨率择优归并",
+        "阈值调整后无需重跑模型即可重算判定"
+      ],
+      "public_layout": "gui/ 为界面与调度，tools/ 为分类、去重、报告与诊断脚本，packaging/ 为打包脚本。 源码入口为 gui/app.py 与 tools/sort_all.py；归档便携版原为双击主程序 exe 的四步流程（扫描 → 分类 → 核对 → 归档）。",
+      "public_depends": "需自备本地模型权重与 onnxruntime / PySide6 / OpenCV；模型与运行时不公开。",
+      "public_notes": "并发建议 2 进程 × 3 线程；扫描与分类阶段只读，归档需显式确认。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "unpack-tool",
+      "name": "批量解压器（绿化版）",
+      "category": "工具",
+      "purpose": "批量压缩包识别、分卷串联与解压调度工具，带本地 Web 操作面板。",
+      "purpose_detail": "批量压缩包识别、分卷串联与解压调度工具，带本地 Web 操作面板。",
+      "tech": [
+        "Python 3",
+        "7-Zip 引擎",
+        "本地 Web 面板",
+        "CSV 报告",
+        "批处理 .bat"
+      ],
+      "archive_files": [
+        "批量解压器绿化版/",
+        "批量解压器绿化版.zip",
+        "批量解压器绿化版-win7.zip"
+      ],
+      "archive_bytes": 98562373,
+      "archive_size": "约 94.0 MB",
+      "archive_label": "约 94.0 MB",
+      "launch": "根目录为启动脚本与说明；core/ 为识别、调度、队列、候选口令与 ZIP 加密头校验引擎；web/ 为本地面板页面。 双击「启动界面.bat」打开本地面板；或运行 python unpack.py <目录或压缩包> [-o 输出目录]；「环境自检.bat」用于检查依赖。",
+      "depends": "需自备 7-Zip 命令行引擎与 Python 3；绿化包自带的运行时与引擎不公开。",
+      "notes": "默认只解压、不改动原压缩包；删除原包需显式勾选并通过五道校验，警告、空壳与部分失败状态一律不删；任何凭据类文件都不在本站与本仓库中。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "自动识别格式与分卷（含改扩展名的伪装包）",
+        "本地面板 + 命令行双入口，小包优先调度",
+        "待续试队列与内容指纹断点续跑",
+        "分层口令候选、ZIP 加密头快速校验与可中断并发枚举",
+        "删除源包五道校验、本轮基线差集清理与完成标记",
+        "解压清单 CSV 报告"
+      ],
+      "public_layout": "根目录为启动脚本与说明；core/ 为识别、调度、队列、候选口令与 ZIP 加密头校验引擎；web/ 为本地面板页面。 双击「启动界面.bat」打开本地面板；或运行 python unpack.py <目录或压缩包> [-o 输出目录]；「环境自检.bat」用于检查依赖。",
+      "public_depends": "需自备 7-Zip 命令行引擎与 Python 3；绿化包自带的运行时与引擎不公开。",
+      "public_notes": "默认只解压、不改动原压缩包；删除原包需显式勾选并通过五道校验，警告、空壳与部分失败状态一律不删；任何凭据类文件都不在本站与本仓库中。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "dedupe-tool",
+      "name": "视频图片去重工具",
+      "category": "工具",
+      "purpose": "离线视频与图片重复文件查重工具，提供本地 Web 界面与处置预览。",
+      "purpose_detail": "离线视频与图片重复文件查重工具，提供本地 Web 界面与处置预览。",
+      "tech": [
+        "Python 3",
+        "本地 Web 界面",
+        "哈希 / 感知比对",
+        "PyInstaller 打包脚本"
+      ],
+      "archive_files": [
+        "视频图片去重工具-v2.0.12-20261126"
+      ],
+      "archive_bytes": 48690734,
+      "archive_size": "约 46.4 MB",
+      "archive_label": "约 46.4 MB",
+      "launch": "src/dedupe/ 为核心模块，tests/ 为自测，根目录为打包与说明脚本。 源码入口 src/launcher.py 与 src/dedupe/__main__.py；原便携版为双击 exe 后浏览器自动打开操作页。",
+      "depends": "需 Python 3 与现代浏览器；exe 与运行时不公开。",
+      "notes": "完整包与源码见本机归档；最终版 v2.0.12（2026-11-26），Win7 兼容历史版本信息见归档内说明。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "重复文件与整目录两类去重，结果按可回收空间排序",
+        "文件视图与文件夹视图双向联动，删除后统计即时同步",
+        "5000+ 文件大目录可整目录识别，内容比对不依赖文件数相等",
+        "跨盘重复按文件集合去重：同盘组是跨盘组的一部分时只列一次，可回收不再翻倍",
+        "可回收空间只计当前能处理的份数，未插盘与已移走的份不虚报",
+        "处置前生成操作清单，删除一律移入回收站"
+      ],
+      "public_layout": "src/dedupe/ 为核心模块，tests/ 为自测，根目录为打包与说明脚本。 源码入口 src/launcher.py 与 src/dedupe/__main__.py；原便携版为双击 exe 后浏览器自动打开操作页。",
+      "public_depends": "需 Python 3 与现代浏览器；exe 与运行时不公开。",
+      "public_notes": "完整包与源码见本机归档目录，公开站不提供下载。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-22",
+      "status": "archived",
+      "source_files": 47
+    },
+    {
+      "slug": "media-extract",
+      "name": "媒体提取器",
+      "category": "媒体",
+      "purpose": "本地多模型媒体分类工具（含内容分级模型，模型权重未公开）。",
+      "purpose_detail": "本地多模型媒体分类工具（含内容分级模型，模型权重未公开）。",
+      "tech": [
+        "Python 3",
+        "本地多模型推理",
+        "本地 Web 面板",
+        "批处理 .cmd"
+      ],
+      "archive_files": [
+        "媒体提取器-整合包-20261101.zip"
+      ],
+      "archive_bytes": 531227958,
+      "archive_size": "约 506.6 MB",
+      "archive_label": "约 506.6 MB",
+      "launch": "根目录为 cli.py / webui.py / 启动.cmd；core/ 为扫描、判定、存储与调度；tools/ 为辅助脚本；web/ 为面板。 双击「启动.cmd」打开本地面板；或用 python cli.py 走命令行入口。",
+      "depends": "需自备模型权重与推理运行时；模型权重未公开。",
+      "notes": "内容分级模型仅作技术说明，不提供权重、不提供任何文件下载。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "本地离线扫描与分类",
+        "命令行 + 本地面板双入口",
+        "只读原文件、只写指定输出目录",
+        "输出前可预演"
+      ],
+      "public_layout": "根目录为 cli.py / webui.py / 启动.cmd；core/ 为扫描、判定、存储与调度；tools/ 为辅助脚本；web/ 为面板。 双击「启动.cmd」打开本地面板；或用 python cli.py 走命令行入口。",
+      "public_depends": "需自备模型权重与推理运行时；模型权重未公开。",
+      "public_notes": "内容分级模型仅作技术说明，不提供权重、不提供任何文件下载。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "video-organizer",
+      "name": "视频整理工具 v1.0",
+      "category": "媒体",
+      "purpose": "基于本地帧特征检测的视频归档整理工具，支持预览、执行与还原。",
+      "purpose_detail": "基于本地帧特征检测的视频归档整理工具，支持预览、执行与还原。",
+      "tech": [
+        "Python 3",
+        "OpenCV",
+        "NumPy",
+        "imageio-ffmpeg",
+        "批处理 .bat"
+      ],
+      "archive_files": [
+        "视频整理工具_v1.0/",
+        "视频整理工具_v1.0_20261021.zip"
+      ],
+      "archive_bytes": 102304116,
+      "archive_size": "约 97.6 MB",
+      "archive_label": "约 97.6 MB",
+      "launch": "根目录为四个 .py 模块与 .bat 入口，附三份说明文档。 双击「一键视频整理.bat」进入交互菜单；也可命令行调用 video_organizer.py --drive <盘符> --preview / --apply。",
+      "depends": "需 Python 3 + OpenCV / NumPy / imageio-ffmpeg；绿色包内置运行时不公开。",
+      "notes": "首次全盘分析耗时较长属正常；系统盘不建议整理。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "扫描预览与确认后执行",
+        "同盘移动、可一键还原",
+        "幂等：已整理目录自动跳过",
+        "抽帧辅助人工复核"
+      ],
+      "public_layout": "根目录为四个 .py 模块与 .bat 入口，附三份说明文档。 双击「一键视频整理.bat」进入交互菜单；也可命令行调用 video_organizer.py --drive <盘符> --preview / --apply。",
+      "public_depends": "需 Python 3 + OpenCV / NumPy / imageio-ffmpeg；绿色包内置运行时不公开。",
+      "public_notes": "首次全盘分析耗时较长属正常；系统盘不建议整理。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "mi6-private-cloud",
+      "name": "MI6 私有云（手机服务器化）",
+      "category": "下载与网络",
+      "purpose": "旧手机改造为常驻私有云的环境脚本集（刷机、自启、容器与组网）。",
+      "purpose_detail": "旧手机改造为常驻私有云的环境脚本集（刷机、自启、容器与组网）。",
+      "tech": [
+        "Shell / Bash",
+        "Magisk 模块",
+        "Linux Deploy (Debian)",
+        "Samba",
+        "EasyTier 虚拟局域网",
+        "PowerShell / .bat",
+        "Python 辅助脚本"
+      ],
+      "archive_files": [
+        "MI6私有云-20261104.zip"
+      ],
+      "archive_bytes": 194227269,
+      "archive_size": "约 185.2 MB",
+      "archive_label": "约 185.2 MB",
+      "launch": "根目录为刷机/部署/下载脚本；apps/、modules/、autoroot/ 为模块源码；easytier-home/ 与 tools/ 为电脑侧工具。 电脑侧双击 easytier-home/2-打开私有云.bat；手机侧按 00-归档说明.md 与 README-插电自启环境.md 依次执行模块安装与容器初始化。",
+      "depends": "需自备已 root 的 Android 设备、Magisk、Linux Deploy 与组网客户端；全部镜像与 APK 不公开。",
+      "notes": "网络参数与账号需在本机自行配置，本站与本仓库均不含任何可用凭证。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "插电自启与无头化环境脚本",
+        "Linux Deploy 容器初始化与 Samba 共享",
+        "虚拟局域网异地接入",
+        "电脑侧一键连接与状态检查"
+      ],
+      "public_layout": "根目录为刷机/部署/下载脚本；apps/、modules/、autoroot/ 为模块源码；easytier-home/ 与 tools/ 为电脑侧工具。 电脑侧双击 easytier-home/2-打开私有云.bat；手机侧按 00-归档说明.md 与 README-插电自启环境.md 依次执行模块安装与容器初始化。",
+      "public_depends": "需自备已 root 的 Android 设备、Magisk、Linux Deploy 与组网客户端；全部镜像与 APK 不公开。",
+      "public_notes": "网络参数与账号需在本机自行配置，本站与本仓库均不含任何可用凭证。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "netdisk-downloader",
+      "name": "高速网盘下载器（绿色版）",
+      "category": "下载与网络",
+      "purpose": "本地下载调度工具集，含并发自适应脚本、直链助手与 aria2 配置模板。",
+      "purpose_detail": "本地下载调度工具集，含并发自适应脚本、直链助手与 aria2 配置模板。",
+      "tech": [
+        "aria2 RPC",
+        "PowerShell",
+        "Python 3",
+        "用户脚本 (JS)",
+        "HTML 本地面板",
+        "批处理 .bat"
+      ],
+      "archive_files": [
+        "高速网盘下载器-绿色完整版-20261110.zip"
+      ],
+      "archive_bytes": 209608320,
+      "archive_size": "约 199.9 MB",
+      "archive_label": "约 199.9 MB",
+      "launch": "根目录为启动/停止/调试 .bat 与说明；工具/ 为 Python 辅助脚本；aria2/ 为配置；油猴脚本/ 为用户脚本。 双击「启动器.bat」启动本地下载服务；「网盘直链下载.bat」「调试浏览器.bat」「网络测速自检.bat」为辅助入口。",
+      "depends": "需自备 aria2 与现代浏览器；第三方便携浏览器与扩展不公开。",
+      "notes": "RPC 密钥需在本机自行设置；本站不提供任何账号、令牌或文件下载。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "本地 RPC 下载调度",
+        "并发数按机器负载自适应",
+        "油猴脚本推送下载任务",
+        "一键启动与测速自检"
+      ],
+      "public_layout": "根目录为启动/停止/调试 .bat 与说明；工具/ 为 Python 辅助脚本；aria2/ 为配置；油猴脚本/ 为用户脚本。 双击「启动器.bat」启动本地下载服务；「网盘直链下载.bat」「调试浏览器.bat」「网络测速自检.bat」为辅助入口。",
+      "public_depends": "需自备 aria2 与现代浏览器；第三方便携浏览器与扩展不公开。",
+      "public_notes": "RPC 密钥需在本机自行设置；本站不提供任何账号、令牌或文件下载。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "clash-client",
+      "name": "Clash 客户端 2.5.9（安装包归档）",
+      "category": "下载与网络",
+      "purpose": "第三方网络客户端的 Windows 安装包归档条目（仅保留说明，无源码）。",
+      "purpose_detail": "第三方网络客户端的 Windows 安装包归档条目（仅保留说明，无源码）。",
+      "tech": [
+        "第三方二进制安装包（未入库）"
+      ],
+      "archive_files": [
+        "Clash客户端-2.5.9-20261103.zip"
+      ],
+      "archive_bytes": 310285268,
+      "archive_size": "约 295.9 MB",
+      "archive_label": "约 295.9 MB",
+      "launch": "本组只有一份说明文档，无源码目录。 原归档为两个 exe 安装包，需回本地归档取用；本仓库不提供、也不再分发这些二进制。",
+      "depends": "无；第三方安装包不公开。",
+      "notes": "第三方二进制涉及再分发许可，本站不提供任何文件下载。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "归档条目（仅说明）",
+        "原包为两个第三方安装程序",
+        "不含源码与配置",
+        "不提供下载"
+      ],
+      "public_layout": "本组只有一份说明文档，无源码目录。 原归档为两个 exe 安装包，需回本地归档取用；本仓库不提供、也不再分发这些二进制。",
+      "public_depends": "无；第三方安装包不公开。",
+      "public_notes": "第三方二进制涉及再分发许可，本站不提供任何文件下载。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "file-dedupe",
+      "name": "文件去重工具 v2.2",
+      "category": "工具",
+      "purpose": "三层重复检测工具：重复文件、重复文件夹与重复安装的程序。",
+      "purpose_detail": "三层重复检测工具：重复文件、重复文件夹与重复安装的程序。",
+      "tech": [
+        "Python 3",
+        "本地 Web 界面",
+        "哈希与目录树比对",
+        "PyInstaller 打包脚本"
+      ],
+      "archive_files": [
+        "文件去重工具_v2.2_20261027.zip"
+      ],
+      "archive_bytes": 9147335,
+      "archive_size": "约 8.7 MB",
+      "archive_label": "约 8.7 MB",
+      "launch": "src/dedupe2/ 为核心模块；docs/ 为架构与 PRD；tests/ 为验收与自测；根目录为打包脚本。 源码入口 src/launcher.py 与 src/dedupe2/__main__.py；原便携版为双击 exe 后浏览器自动打开操作页。",
+      "depends": "需 Python 3 与现代浏览器；exe 与运行时不公开。",
+      "notes": "Win7 兼容版对浏览器版本有额外要求（详见归档内说明）。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "重复文件 / 文件夹 / 程序三层判定",
+        "视频未完成下载识别",
+        "执行前清单确认",
+        "删除一律移入回收站"
+      ],
+      "public_layout": "src/dedupe2/ 为核心模块；docs/ 为架构与 PRD；tests/ 为验收与自测；根目录为打包脚本。 源码入口 src/launcher.py 与 src/dedupe2/__main__.py；原便携版为双击 exe 后浏览器自动打开操作页。",
+      "public_depends": "需 Python 3 与现代浏览器；exe 与运行时不公开。",
+      "public_notes": "Win7 兼容版对浏览器版本有额外要求（详见归档内说明）。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "cad-review",
+      "name": "管线综合图纸审查工具",
+      "category": "工具",
+      "purpose": "依据地方管理要求对 CAD 图纸做自动核查并生成 Word 审查意见书。",
+      "purpose_detail": "依据地方管理要求对 CAD 图纸做自动核查并生成 Word 审查意见书。",
+      "tech": [
+        "Python 3",
+        "DWG / DXF 解析",
+        "规则 JSON",
+        "本地 Web 操作页",
+        "Word 报告生成"
+      ],
+      "archive_files": [],
+      "archive_bytes": 0,
+      "archive_size": "无独立归档包（源码位于 D 盘）",
+      "archive_label": "无独立归档包（源码位于 D 盘）",
+      "launch": "src/ 为核查、转换、报告与界面模块；tools/ 为预览脚本；根目录为 .cmd 入口与使用说明。 双击「审查工具.cmd」打开操作页；或 python src/main.py <图纸目录> --out <输出目录> --project <项目名> --type municipal。",
+      "depends": "需 Python 3 与本机 CAD 图纸转换能力；图纸样本与生成报告不公开。",
+      "notes": "规则文件为 JSON，使用前请按本机项目要求核对。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "按规则集自动核查图纸",
+        "生成 Word 审查意见书",
+        "窗口 / 拖拽 / 命令行三种入口",
+        "规则可配置"
+      ],
+      "public_layout": "src/ 为核查、转换、报告与界面模块；tools/ 为预览脚本；根目录为 .cmd 入口与使用说明。 双击「审查工具.cmd」打开操作页；或 python src/main.py <图纸目录> --out <输出目录> --project <项目名> --type municipal。",
+      "public_depends": "需 Python 3 与本机 CAD 图纸转换能力；图纸样本与生成报告不公开。",
+      "public_notes": "规则文件为 JSON，使用前请按本机项目要求核对。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "pdf-deskew",
+      "name": "PDF 页面纠偏小工具",
+      "category": "工具",
+      "purpose": "读取扫描页角度与 DPI 并做旋转纠偏的轻量脚本集。",
+      "purpose_detail": "读取扫描页角度与 DPI 并做旋转纠偏的轻量脚本集。",
+      "tech": [
+        "Node.js",
+        "JavaScript",
+        "PowerShell",
+        "批处理 .bat"
+      ],
+      "archive_files": [],
+      "archive_bytes": 0,
+      "archive_size": "无独立归档包（源码位于 D 盘）",
+      "archive_label": "无独立归档包（源码位于 D 盘）",
+      "launch": "根目录为若干 .js 与 .ps1 脚本，附 package.json 与 rotate.bat。 运行 rotate.bat / rotate.ps1；角度与 DPI 读取可用 node read_dpi.js / embed_angle.js。",
+      "depends": "需 Node.js 与 npm 依赖、PowerShell 5.1+。",
+      "notes": "实验性脚本集，无图形界面。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "读取页面角度与 DPI",
+        "图像提取",
+        "批量旋转纠偏",
+        "命令行 / 脚本调用"
+      ],
+      "public_layout": "根目录为若干 .js 与 .ps1 脚本，附 package.json 与 rotate.bat。 运行 rotate.bat / rotate.ps1；角度与 DPI 读取可用 node read_dpi.js / embed_angle.js。",
+      "public_depends": "需 Node.js 与 npm 依赖、PowerShell 5.1+。",
+      "public_notes": "实验性脚本集，无图形界面。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "offline-llm",
+      "name": "本机离线大模型",
+      "category": "工具",
+      "purpose": "完全脱网可用的本机大模型对话封装（脚本与自检工具）。",
+      "purpose_detail": "完全脱网可用的本机大模型对话封装（脚本与自检工具）。",
+      "tech": [
+        "Python 3",
+        "本地模型服务",
+        "CMD 一键脚本",
+        "自检脚本"
+      ],
+      "archive_files": [],
+      "archive_bytes": 0,
+      "archive_size": "无独立归档包（源码位于 D 盘）",
+      "archive_label": "无独立归档包（源码位于 D 盘）",
+      "launch": "根目录为 ask.py / chat.py / ollamac.py 等服务封装与 .cmd 一键脚本，附说明.md。 双击「对话.cmd」开始连续对话；「一次提问.cmd <问题>」单次问答；「自检.cmd」验证离线可用性；「启动模型服务.cmd / 停止服务.cmd」管理服务。",
+      "depends": "需本机模型服务与权重；权重与程序不公开。",
+      "notes": "推理仅使用本机回环，不依赖外网。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "连续对话与单次提问",
+        "读文件后问答",
+        "服务常驻与释放",
+        "离线可用性自检"
+      ],
+      "public_layout": "根目录为 ask.py / chat.py / ollamac.py 等服务封装与 .cmd 一键脚本，附说明.md。 双击「对话.cmd」开始连续对话；「一次提问.cmd <问题>」单次问答；「自检.cmd」验证离线可用性；「启动模型服务.cmd / 停止服务.cmd」管理服务。",
+      "public_depends": "需本机模型服务与权重；权重与程序不公开。",
+      "public_notes": "推理仅使用本机回环，不依赖外网。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "misc-scripts",
+      "name": "散落脚本与归档说明",
+      "category": "归档脚本",
+      "purpose": "归档根目录下的零散脚本、任务样例与链接整理归档工具。",
+      "purpose_detail": "归档根目录下的零散脚本、任务样例与链接整理归档工具。",
+      "tech": [
+        "Python 3",
+        "Markdown / TXT",
+        "批处理 .bat"
+      ],
+      "archive_files": [
+        "tasks.txt",
+        "模型说明.txt",
+        "video_organizer.py",
+        "zlwj.exe"
+      ],
+      "archive_bytes": 7876765,
+      "archive_size": "约 7.5 MB",
+      "archive_label": "约 7.5 MB",
+      "launch": "根目录为两份说明文本与链接整理工具的 organize.py / 运行.bat / README.md。 链接整理工具双击「运行.bat」；tasks.txt 为夜间离线任务清单样例，配合批处理脚本使用。",
+      "depends": "需 Python 3；示例文本无需依赖。",
+      "notes": "链接整理工具仅做本地技术整理，成果不外传、不传播。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "夜间离线任务清单样例",
+        "模型选型说明",
+        "链接与归档码整理工具",
+        "跨文件去重合并"
+      ],
+      "public_layout": "根目录为两份说明文本与链接整理工具的 organize.py / 运行.bat / README.md。 链接整理工具双击「运行.bat」；tasks.txt 为夜间离线任务清单样例，配合批处理脚本使用。",
+      "public_depends": "需 Python 3；示例文本无需依赖。",
+      "public_notes": "链接整理工具仅做本地技术整理，成果不外传、不传播。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "pdf-unlocker",
+      "name": "PDF 解密码器（绿色版）",
+      "category": "工具",
+      "purpose": "找出加密 PDF 的打开密码，并把密码直接写进文件名，便于以后打开。",
+      "purpose_detail": "找出加密 PDF 的打开密码，并把密码直接写进文件名，便于以后打开。",
+      "tech": [
+        "Python 3",
+        "pypdf",
+        "pycryptodome",
+        "PyInstaller 单文件打包"
+      ],
+      "archive_files": [
+        "PDF解密码器-绿色版-20261113.zip"
+      ],
+      "archive_bytes": 16521258,
+      "archive_size": "约 15.8 MB",
+      "archive_label": "约 15.8 MB",
+      "launch": "根目录为单文件程序与说明；源码只有 pdfunlock.py 一个文件。 双击「PDF解密码器.exe」进菜单，选目录与动作；源码方式：python pdfunlock.py <scan|try|dict|num|charset|rename|all> <目录>。",
+      "depends": "绿色版无需任何环境；源码方式需 Python 3 + pypdf + pycryptodome。",
+      "notes": "只处理有权访问的文件；不联网、不上传数据；改名前会记录原始路径。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "扫描加密情况（R2~R6 与密钥长度）",
+        "字典 / 指定密码 / 纯数字 / 字符集四种破解",
+        "同密码组自动复用，命中一个开整组",
+        "命中后自动把密码写进文件名",
+        "只读操作，全程可还原"
+      ],
+      "public_layout": "根目录为单文件程序与说明；源码只有 pdfunlock.py 一个文件。 双击「PDF解密码器.exe」进菜单，选目录与动作；源码方式：python pdfunlock.py <scan|try|dict|num|charset|rename|all> <目录>。",
+      "public_depends": "绿色版无需任何环境；源码方式需 Python 3 + pypdf + pycryptodome。",
+      "public_notes": "只处理有权访问的文件；不联网、不上传数据；改名前会记录原始路径。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "qq-local-agent",
+      "name": "QQ 本地媒体归集器",
+      "category": "媒体",
+      "purpose": "从本机官方 QQ 缓存增量归集图片与视频，按账号分目录落地，不联网不登录。",
+      "purpose_detail": "从本机官方 QQ 缓存增量归集图片与视频，按账号分目录落地，不联网不登录。",
+      "tech": [
+        "Python 3",
+        "标准库",
+        "Windows UIA",
+        "win32gui"
+      ],
+      "archive_files": [],
+      "archive_bytes": 0,
+      "archive_size": "无独立归档包（增量接入）",
+      "archive_label": "无独立归档包（增量接入）",
+      "launch": "顶层为调度器 auto.py、启停开关 switch.py、归集核心 media_sink.py 与界面作业脚本 group_hunt.py / forward_images.py；selftest_*.py 为各层自测，可离线运行。 双击「自动收集-开关.cmd」启动或停止后台归集；开关窗口会显示运行时长、已收数量与下次界面作业时间。",
+      "depends": "本地归集只用 Python 标准库；界面作业额外依赖 pywin32 与 uiautomation。便携运行时不在仓库内。",
+      "notes": "仅处理本机已存在的缓存文件；不登录、不联网、不修改 QQ 数据；归集范围仅含图片与视频。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录。",
+      "public_features": [
+        "增量归集本机 QQ 已下载的图片与视频",
+        "多账号分目录落地，主号与副号互不混淆",
+        "硬链接入库，几乎不额外占用磁盘",
+        "一键启停开关，随时开始或停止",
+        "可选：空闲时自动点开转发卡片，让客户端补齐原件",
+        "可选：把 QQ 整体挪到虚拟显示器上，界面作业时桌面上完全看不到"
+      ],
+      "public_layout": "顶层为调度器 auto.py、启停开关 switch.py、归集核心 media_sink.py 与界面作业脚本 group_hunt.py / forward_images.py；selftest_*.py 为各层自测，可离线运行。 双击「自动收集-开关.cmd」启动或停止后台归集；开关窗口会显示运行时长、已收数量与下次界面作业时间。",
+      "public_depends": "本地归集只用 Python 标准库；界面作业额外依赖 pywin32 与 uiautomation。便携运行时不在仓库内。",
+      "public_notes": "仅处理本机已存在的缓存文件；不登录、不联网、不修改 QQ 数据；归集范围仅含图片与视频。",
+      "sources": [],
+      "readme_extra": "",
+      "added_at": "2026-11-10",
+      "status": "archived",
+      "source_files": 0
+    },
+    {
+      "slug": "localchat-11435",
+      "name": "本地模型服务 11435（LocalChat）",
+      "category": "工具",
+      "purpose": "纯 CPU 上跑 Qwen2.5 本地对话服务，OpenAI 兼容接口，带网页界面、联网开关与离线语音（识别/朗读/零样本克隆）",
+      "purpose_detail": "纯 CPU 上跑 Qwen2.5 本地对话服务，OpenAI 兼容接口，带网页界面、联网开关与离线语音（识别/朗读/零样本克隆）",
+      "tech": [
+        "Python 3.12,torch,transformers,http.server,sherpa-onnx"
+      ],
+      "archive_files": [
+        "LocalChat"
+      ],
+      "archive_bytes": 0,
+      "archive_size": "",
+      "archive_label": "",
+      "launch": "本地模型服务 11435（LocalChat）",
+      "depends": "需 Python 3 与现代浏览器。",
+      "notes": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "public_features": [
+        "纯 CPU 上跑 Qwen2.5 本地对话服务，OpenAI 兼容接口，带网页界面、联网开关与离线语音（识别/朗读/零样本克隆）"
+      ],
+      "public_layout": "",
+      "public_depends": "需 Python 3 与现代浏览器。",
+      "public_notes": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "sources": [],
+      "readme_extra": "## 部署要点\n\n- 端口 127.0.0.1:11435，OpenAI 兼容（`/v1/models`、`/v1/chat/completions`）。\n- 模型：Qwen2.5-1.5B-Instruct（bf16，CPU 约 6~16 tok/s）。\n- 独立运行时 runtime/ 与模型权重未随归档发布，需自备 Python 3.12 + torch/transformers。\n- 依赖版本敏感：numpy==1.26.4 + torch 2.9.1+cpu；numpy 2.x 会触发 WinError 1114。\n- 桌面开关指向 start.vbs / stop.vbs（静默）；start.bat 为前台日志版（红线不入库）。\n- 网页右上角可看实时日志（GET /api/log）与停止服务（POST /api/shutdown）。\n\n## 语音层（voice.py）\n\n| 能力 | 模型 | 实测 |\n|---|---|---|\n| 识别 | SenseVoice int8（中英日韩粤 auto） | 7 秒音频约 70ms |\n| 合成 A | MeloTTS zh_en int8 | RTF 1.00（兜底） |\n| 合成 B | ZipVoice distill int8 + vocos_24k | RTF 0.28~0.50（默认） |\n\n- 接口：`GET /api/voices`、`POST /api/tts {text,speed,voice}`、`POST /api/asr`（16k/16bit/mono WAV）。\n- 默认音色 `news-f`（克隆女声）；克隆模型缺失时自动退回 melo。\n- 自定义音色：`C:\\本地模型区\\voices\\<名>.wav` + 同名 `.txt`（无 txt 时自动 ASR 补全）。\n- 语种闸门：ZipVoice 只认中英音素，参考音是日/韩会被 `_check_voice()` 标为不可用，否则输出夹带外语音素。\n- 模型实体在 `C:\\本地模型区\\models`，脚本走 ASCII 路径 `C:\\modelzone`（junction）——\n  kaldifst 读 .fst 用窄字符 fopen，中文路径直接打不开。\n",
+      "added_at": "2026-11-23",
+      "status": "archived",
+      "source_files": 15
+    },
+    {
+      "slug": "q4-fast-backend-11436",
+      "name": "本地模型服务 11436（Q4 快后端）",
+      "category": "工具",
+      "purpose": "llama.cpp Q4 量化在 CPU 上提供高速 OpenAI 兼容对话接口，含网页界面、统一日志、离线语音与静默启停",
+      "purpose_detail": "llama.cpp Q4 量化在 CPU 上提供高速 OpenAI 兼容对话接口，含网页界面、统一日志、离线语音与静默启停",
+      "tech": [
+        "Python 3.12,llama-cpp-python,fastapi,uvicorn,sherpa-onnx"
+      ],
+      "archive_files": [
+        "q4-fast-backend-11436"
+      ],
+      "archive_bytes": 0,
+      "archive_size": "",
+      "archive_label": "",
+      "launch": "本地模型服务 11436（Q4 快后端）",
+      "depends": "需 Python 3 与现代浏览器。",
+      "notes": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "public_features": [
+        "llama.cpp Q4 量化在 CPU 上提供高速 OpenAI 兼容对话接口，含网页界面、统一日志、离线语音与静默启停"
+      ],
+      "public_layout": "",
+      "public_depends": "需 Python 3 与现代浏览器。",
+      "public_notes": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "sources": [],
+      "readme_extra": "## 部署要点\n\n- 端口 127.0.0.1:11436，OpenAI 兼容，模型别名 Qwen2.5-1.5B-Q4。\n- 依赖 llama-cpp-python 0.3.19（cp312 win 轮子）装在 pylib/，运行时复用 11435 的 runtime。\n- 依赖目录 pylib/、wheels/ 与模型 GGUF 均未随归档发布。\n- 关键坑：cwd 里有坏 ggml.dll 会被优先加载，serve_q4.py 启动时 os.chdir 到 C:/ 规避。\n- start.vbs / stop.vbs 为静默启停（WinHttp 探活），start.bat 为前台日志版（红线不入库）。\n- 控制台英文刷屏已重定向到 q4_native.log；网页右上角有日志面板与停止服务。\n\n## 语音层\n\n- 与 11435 共用 `LocalChat\\voice.py`（同一套识别 + MeloTTS + ZipVoice 克隆）。\n- 本服务只多暴露三个路由：`/api/voice`、`/api/voices`、`/api/asr`、`/api/tts`。\n- 实测：克隆音色 RTF 0.28~0.50，识别 7 秒音频约 70ms。\n",
+      "added_at": "2026-11-23",
+      "status": "archived",
+      "source_files": 6
+    }
+  ],
+  "repo_full": "18705154196/archived-projects-backup",
+  "repo_pushed_at": "2026-11-26T22:40:00+08:00",
+  "repo_head": "86af06d"
+}

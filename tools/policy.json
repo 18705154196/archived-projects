@@ -1,0 +1,136 @@
+{
+  "white_ext": [
+    ".gitignore",
+    ".py",
+    ".json",
+    ".md",
+    ".csv",
+    ".txt",
+    ".html",
+    ".css",
+    ".js",
+    ".ps1",
+    ".vbs",
+    ".yaml",
+    ".yml",
+    ".ini",
+    ".cfg",
+    ".toml",
+    ".xml",
+    ".sh",
+    ".bat.txt",
+    "license"
+  ],
+  "binary_ext": [
+    ".exe",
+    ".zip",
+    ".7z",
+    ".rar",
+    ".dll",
+    ".so",
+    ".pyd",
+    ".db",
+    ".sqlite",
+    ".bin",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".ico",
+    ".mp4",
+    ".pyc",
+    ".pdf",
+    ".woff",
+    ".woff2",
+    ".ttf"
+  ],
+  "exclude_dir_names": [
+    "inbox",
+    "output",
+    "nt_data",
+    "passwords",
+    "node_modules",
+    "runtime",
+    "models",
+    "venv",
+    ".git",
+    "__pycache__",
+    "_fetched",
+    "dist",
+    "build",
+    "data"
+  ],
+  "config_ext": [
+    ".json",
+    ".ini",
+    ".cfg",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".env"
+  ],
+  "code_ext": [
+    ".py",
+    ".js",
+    ".html",
+    ".css",
+    ".ps1",
+    ".sh"
+  ],
+  "max_file_bytes": 2097152,
+  "max_repo_bytes": 20971520,
+  "sensitive_patterns": [
+    "(?i)ghp_[A-Za-z0-9]{36}",
+    "(?i)github_pat_[A-Za-z0-9_]{60}",
+    "-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----",
+    "(?i)(access[_-]?token|api[_-]?key|secret[_-]?key)\\s*[:=]\\s*['\"]?[A-Za-z0-9_\\-]{24,}",
+    "(?i)rpc-secret\\s*[:=]\\s*['\"]?[A-Za-z0-9_\\-]{8,}",
+    "\\b\\d{9,11}\\b(?=[^\\d]{0,12}(qq|account|uin|账号|用户|member))"
+  ],
+  "soft_field_patterns": [
+    "token",
+    "password",
+    "secret",
+    "credential",
+    "\\.env",
+    "passwd",
+    "onebot_token",
+    "api_key"
+  ],
+  "password_list_heuristic": {
+    "min_lines": 500,
+    "min_short_line_ratio": 0.8,
+    "max_short_line_chars": 40,
+    "code_markers": [
+      "def ",
+      "class ",
+      "import ",
+      "#!/",
+      "function ",
+      "=>",
+      "{",
+      ";"
+    ]
+  },
+  "forbidden_public_patterns": [
+    "https?://",
+    "cdn\\.",
+    "fonts\\.googleapis",
+    "unpkg\\.",
+    "jsdelivr",
+    "ghp_[A-Za-z0-9]{36}"
+  ],
+  "neutral_placeholder": "[本行含凭据，已按脱敏要求移除]",
+  "manifest_header": [
+    "相对路径",
+    "字节数",
+    "来源",
+    "是否脱敏"
+  ],
+  "category_order": [
+    "工具",
+    "下载与网络",
+    "媒体",
+    "归档脚本"
+  ]
+}
