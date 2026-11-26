@@ -680,5 +680,8 @@
   ],
   "repo_full": "18705154196/archived-projects-backup",
   "repo_pushed_at": "2026-11-26T22:40:00+08:00",
-  "repo_head": "86af06d"
+  "repo_head": "86af06d",
+  "public_repo_full": "18705154196/archived-projects",
+  "public_repo_head": "e2be0251",
+  "repo_note": "公开仓 archived-projects 只含脱敏快照（单一初始提交）；私有仓 archived-projects-backup 保留内部历史作备份"
 }

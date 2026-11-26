@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""GitHub 私有仓库同步（Git Data API 兜底版）。
+"""GitHub 仓库同步（Git Data API 兜底版）。
 
 为什么不用 git push：本机 github.com 的 git 端点经中转常会在握手/传输阶段被打断，
 而 api.github.com 走同一条中转可用。本脚本只用 HTTPS REST API 上传提交，不依赖 git 端点。
@@ -9,6 +9,11 @@
   python push_via_api.py            # DryRun：不联网、不读令牌，只打印计划
   python push_via_api.py --check    # 只测链路：匿名 GET /rate_limit，验证 api 可达
   python push_via_api.py --execute  # 真正上传（需 _secrets/gh_pat.txt）
+
+目标仓库与可见性：
+  --repo NAME   指定远端仓库名（默认 archived-projects-backup）
+  --public      创建为公开仓库；若仓库已存在且当前私有，则转为公开
+                公开仓从不含内部历史的空仓起步，只上传当前快照（单一初始提交）
 
 中转（hosts + ghrelay）按需启停，不常驻：
   --relay auto（默认） 推送前若无监听则临时启动，推送结束（成功或失败）自动关闭并还原 hosts；
@@ -168,7 +173,9 @@ def snapshot():
     return items
 
 
-def do_execute():
+def do_execute(a):
+    repo_name = a.repo or REMOTE_REPO
+    want_public = bool(a.public)
     if not os.path.exists(PAT):
         print('ERROR: 缺少 %s，无法上传。' % PAT)
         print('       在 GitHub 生成 classic PAT（repo 权限）后写入该文件，再重跑 --execute。')
@@ -185,35 +192,66 @@ def do_execute():
               % (code, me.get('message', '') if isinstance(me, dict) else ''))
         return 2
     owner = me.get('login')
-    repo_full = '%s/%s' % (owner, REMOTE_REPO)
+    repo_full = '%s/%s' % (owner, repo_name)
     print('认证通过：owner=%s' % owner)
 
     code, info = req('/repos/%s' % repo_full, token=token)
     if code == 404:
-        code, created = req('/user/repos', 'POST', {'name': REMOTE_REPO, 'private': True,
-                                                    'description': '归档项目源码快照（私有）'}, token=token)
+        desc = '个人自研 Windows 小工具源码归档（已脱敏）' if want_public else '归档项目源码快照（私有）'
+        code, created = req('/user/repos', 'POST',
+                            {'name': repo_name, 'private': not want_public,
+                             'description': desc, 'auto_init': False}, token=token)
         if code not in (200, 201):
             print('ERROR: 创建仓库失败 HTTP=%s' % code)
             return 2
-        print('已创建私有仓库 %s' % repo_full)
-        code, _ = req('/repos/%s/contents/README.md' % repo_full, 'PUT',
-                      {'message': 'init',
-                       'content': base64.b64encode(b'# archive\n').decode()}, token=token)
-        if code not in (200, 201):
-            print('ERROR: 初始化 README 失败 HTTP=%s' % code)
-            return 2
+        print('已创建%s仓库 %s' % ('公开' if want_public else '私有', repo_full))
+        if not want_public:
+            # 私有仓保持原有初始化行为；公开仓从空仓起步，只留一个初始提交
+            code, _ = req('/repos/%s/contents/README.md' % repo_full, 'PUT',
+                          {'message': 'init',
+                           'content': base64.b64encode(b'# archive\n').decode()}, token=token)
+            if code not in (200, 201):
+                print('ERROR: 初始化 README 失败 HTTP=%s' % code)
+                return 2
         info = req('/repos/%s' % repo_full, token=token)[1]
     elif code != 200:
         print('ERROR: 读取仓库信息失败 HTTP=%s' % code)
         return 2
+    else:
+        if want_public and info.get('private'):
+            code, res = req('/repos/%s' % repo_full, 'PATCH', {'private': False}, token=token)
+            if code != 200:
+                print('ERROR: 转公开失败 HTTP=%s %s'
+                      % (code, res.get('message', '') if isinstance(res, dict) else ''))
+                return 2
+            print('已把既有仓库 %s 转为公开' % repo_full)
 
     code, ref = req('/repos/%s/git/ref/heads/%s' % (repo_full, BRANCH), token=token)
     parents = []
     if code == 200:
-        parents = [ref['object']['sha']]
-        print('远端 %s 当前=%s' % (BRANCH, ref['object']['sha'][:12]))
+        if a.fresh:
+            print('--fresh：忽略远端历史，本次为孤儿提交（完成后强制指向 %s）' % BRANCH)
+        else:
+            parents = [ref['object']['sha']]
+            print('远端 %s 当前=%s' % (BRANCH, ref['object']['sha'][:12]))
     elif code in (404, 409):
         print('远端 %s 尚不存在，将新建' % BRANCH)
+        # 空仓库不接受 Git Data API 写 blob（409 Git Repository is empty），
+        # 先用 Contents API 落一个 README 作为锚点；若随后是 --fresh 孤儿提交，
+        # 该锚点会变成不可达对象，最终历史只剩一个提交。
+        readme = os.path.join(REPO, 'README.md')
+        try:
+            body = open(readme, 'rb').read()
+        except OSError:
+            body = b'# archive\n'
+        code2, r2 = req('/repos/%s/contents/README.md' % repo_full, 'PUT',
+                        {'message': 'init',
+                         'content': base64.b64encode(body).decode()}, token=token)
+        if code2 not in (200, 201, 422):
+            print('ERROR: 空仓锚点初始化失败 HTTP=%s %s'
+                  % (code2, r2.get('message', '') if isinstance(r2, dict) else ''))
+            return 2
+        print('空仓已落锚点 README（HTTP=%s）' % code2)
     else:
         print('ERROR: 读取分支失败 HTTP=%s' % code)
         return 2
@@ -239,7 +277,7 @@ def do_execute():
         print('ERROR: 建树失败 HTTP=%s' % code)
         return 2
 
-    msg = git(['log', '-1', '--format=%B']).strip() or 'sync'
+    msg = (a.message or git(['log', '-1', '--format=%B'])).strip() or 'sync'
     code, com = req('/repos/%s/git/commits' % repo_full, 'POST',
                     {'message': msg, 'tree': tree['sha'], 'parents': parents}, token=token)
     if code not in (200, 201):
@@ -252,6 +290,11 @@ def do_execute():
     else:
         code, _ = req('/repos/%s/git/refs' % repo_full, 'POST',
                       {'ref': 'refs/heads/%s' % BRANCH, 'sha': com['sha']}, token=token)
+        if code not in (200, 201):
+            # 分支已存在时 GitHub 返回 409 或 422（--fresh / 锚点初始化后）
+            # → 强制指到本次的孤儿提交
+            code, _ = req('/repos/%s/git/refs/heads/%s' % (repo_full, BRANCH), 'PATCH',
+                          {'sha': com['sha'], 'force': True}, token=token)
     if code not in (200, 201):
         print('ERROR: 更新分支失败 HTTP=%s' % code)
         return 2
@@ -265,7 +308,14 @@ def main():
     ap.add_argument('--execute', action='store_true')
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--relay', choices=['auto', 'on', 'off'], default='auto')
+    ap.add_argument('--repo', default='', help='远端仓库名（默认 %s）' % REMOTE_REPO)
+    ap.add_argument('--public', action='store_true',
+                    help='创建/转为公开仓库（默认私有）')
+    ap.add_argument('--message', default='', help='覆盖本次提交信息（默认取本地 HEAD）')
+    ap.add_argument('--fresh', action='store_true',
+                    help='本次提交不带父提交（孤儿），用于公开仓清掉内部历史')
     a = ap.parse_args()
+    target_repo = a.repo or REMOTE_REPO
 
     if a.check:
         started = None
@@ -291,10 +341,11 @@ def main():
     files = snapshot()
     head = git(['rev-parse', '--short', 'HEAD'])
     branch = git(['rev-parse', '--abbrev-ref', 'HEAD']) or '(detached)'
-    msg = git(['log', '-1', '--format=%B']).strip().splitlines()
+    msg = (a.message or git(['log', '-1', '--format=%B'])).strip().splitlines()
     print('=== GitHub 同步 %s ===' % ('EXECUTE' if a.execute else 'DryRun'))
     print('本地 HEAD=%s 分支=%s（上传到远端 %s）' % (head, branch, BRANCH))
-    print('目标仓库=%s 文件数=%d' % (REMOTE_REPO, len(files)))
+    print('目标仓库=%s 文件数=%d 可见性=%s'
+          % (target_repo, len(files), 'public' if a.public else 'private'))
     print('git=%s' % GIT)
     if msg:
         print('提交信息首行=%s' % msg[0])
@@ -317,7 +368,7 @@ def main():
             print('已临时启动中转 PID=%s，接管 hosts…' % started.pid)
             relay_control('enable')
     try:
-        return do_execute()
+        return do_execute(a)
     finally:
         if started is not None and a.relay == 'auto':
             relay_stop(started)

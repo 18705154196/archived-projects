@@ -78,3 +78,15 @@
   · CHANGELOG 里的本机代理端口 → 泛化为「本地代理端口」。
 - **新增**：根 `README.md`（项目索引与边界说明）、`LICENSE`（MIT）。
 - 回归：改名的两个测试仍全通过（`test_big_folder_v209` 全 PASS、`test_folder_file_link_v2010` 11 PASS / 0 FAIL）。
+
+## 2026-11-26 · 公开仓库上线
+- 新建公开仓库 `18705154196/archived-projects`（MIT，默认分支 main），**只含一个初始提交**，
+  不带任何内部历史；私有仓 `archived-projects-backup` 原样保留作内部备份。
+- 空仓陷阱：Git Data API 在没有任何提交的仓库上写 blob 会返回 `409 Git Repository is empty`。
+  处理方式是先用 Contents API 落一个 README 锚点，再用 `--fresh` 上传孤儿提交并强制指向 main，
+  锚点变成不可达对象，历史最终只剩一条。
+- `push_via_api.py` 增补：`--repo`（目标仓库名）、`--public`（建公开仓 / 既有私有仓转公开）、
+  `--fresh`（孤儿提交，清内部历史）、`--message`（覆盖提交信息）；
+  分支创建失败（409/422）时自动回退为 `PATCH force`。
+- 匿名核验（不带任何 Authorization）：`GET /repos`、`/commits`、`/contents/README.md` 均 200，
+  仓库 `private=false`、license 识别为 MIT、提交数 1；线上抽检 4 个曾含私人路径的文件，命中 0。
