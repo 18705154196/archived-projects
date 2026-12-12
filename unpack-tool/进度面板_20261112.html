@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>批量解压进度面板 · 2026-11-12</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--line:#e3e6ea;--tx:#1f2328;--tx2:#5b6470;--ok:#1d7f5a;--run:#1f5fa8;--wait:#a86b12;--bad:#a83232}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:var(--bg);color:var(--tx);font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;font-size:14px;line-height:1.6}
+.wrap{max-width:1000px;margin:0 auto}
+h1{font-size:19px;font-weight:500;margin:0 0 4px}
+.sub{color:var(--tx2);font-size:13px;margin:0 0 20px}
+.badge{display:inline-block;padding:2px 10px;border-radius:20px;font-size:12px;margin-left:8px;vertical-align:2px}
+.b-live{background:#e6f1fb;color:var(--run)}
+.b-snap{background:#f1efe8;color:var(--tx2)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.lab{color:var(--tx2);font-size:12px;margin:0 0 6px}
+.num{font-size:26px;font-weight:500;line-height:1.2;margin:0}
+.num small{font-size:13px;font-weight:400;color:var(--tx2);margin-left:4px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+.panel h2{font-size:14px;font-weight:500;margin:0 0 12px}
+.row{display:flex;justify-content:space-between;font-size:13px;color:var(--tx2);margin-bottom:6px}
+.bar{height:10px;background:#eef0f3;border-radius:6px;overflow:hidden;margin-bottom:6px}
+.fill{height:100%;background:var(--run);border-radius:6px;transition:width .4s}
+.stack{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#eef0f3;margin:10px 0 8px}
+.stack i{display:block;height:100%}
+.lg{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;color:var(--tx2)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:0}
+.rep{display:grid;grid-template-columns:150px 1fr 105px;gap:10px;align-items:center;font-size:12px;margin:9px 0;color:var(--tx2)}
+.rep .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rep .bar{height:8px;margin:0}
+.rep .vv{text-align:right;font-variant-numeric:tabular-nums}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:#eef4ee;border:1px solid #d5e6da;color:var(--ok);border-radius:6px;padding:3px 10px;font-size:12px;font-family:Consolas,monospace}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:6px 12px;font-size:13px}
+.kv dt{color:var(--tx2)}
+.kv dd{margin:0;word-break:break-all}
+.alive{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:10px;color:var(--ok)}
+.alive.stale{color:var(--bad)}
+.pulse{width:8px;height:8px;border-radius:50%;background:currentColor}
+.foot{color:var(--tx2);font-size:12px;margin-top:16px}
+code{background:#f1f3f5;border-radius:4px;padding:1px 5px;font-family:Consolas,monospace;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>批量解压进度面板 <span id="mode" class="badge b-snap">快照</span></h1>
+  <p class="sub">数据源：D:\unpack-tool\logs\ 逐条 JSONL · <span id="stamp">2026-11-12 17:59 快照</span> · 每 15 秒自动重读</p>
+
+  <div class="cards">
+    <div class="card"><p class="lab">已解出 / 已有成果</p><p class="num" id="nOk">62<small>个包</small></p></div>
+    <div class="card"><p class="lab">待挂机枚举</p><p class="num" id="nWait">108<small>个包</small></p></div>
+    <div class="card"><p class="lab">特殊 / 异常</p><p class="num" id="nBad">0<small>个包</small></p></div>
+    <div class="card"><p class="lab">已落盘</p><p class="num" id="nSize">2.76<small>GB</small></p></div>
+  </div>
+
+  <div class="panel">
+    <h2>总进度 · <span id="nTotal">170</span> 个现存候选包</h2>
+    <div class="stack">
+      <i id="sOk" style="width:36.5%;background:#1d7f5a"></i>
+      <i id="sWait" style="width:63.5%;background:#a86b12"></i>
+      <i id="sBad" style="width:0%;background:#a83232"></i>
+    </div>
+    <div class="lg">
+      <span><i class="dot" style="background:#1d7f5a"></i>已解出 <b id="lOk">62</b>（36.5%）</span>
+      <span><i class="dot" style="background:#a86b12"></i>排队枚举 <b id="lWait">108</b></span>
+      <span><i class="dot" style="background:#a83232"></i>特殊 / 异常 <b id="lBad">0</b></span>
+      <span>已清理残缺源文件 <b id="lRemoved">5</b>（不计入统计）</span>
+    </div>
+    <div class="alive" id="alive"><i class="pulse"></i><span id="aliveTx">T1 运行中 · 未卡死（6 个 7z 并发）</span></div>
+  </div>
+
+  <div class="panel">
+    <h2>第二梯队（T1）· 当前并发代表包</h2>
+    <div class="row"><span>单包候选队列 64,529 条 · 每 1,000 条落盘一次</span><span id="progSum">累计已试 180,000 条</span></div>
+    <div id="reps"></div>
+  </div>
+
+  <div class="panel">
+    <h2>已验证命中的密码</h2>
+    <div class="chips" id="pws"></div>
+  </div>
+
+  <div class="panel">
+    <h2>加密 PDF · 密码已追加到文件名</h2>
+    <div class="row"><span id="pdfSum">读取中…</span><span id="pdfPw">—</span></div>
+    <div class="chips" id="pdfChips"></div>
+    <div class="lg" id="pdfLeft" style="margin-top:10px"></div>
+  </div>
+
+  <div class="panel">
+    <h2>运行信息</h2>
+    <dl class="kv">
+      <dt>唯一输出目录</dt><dd><code>D:\Documents\Tencent Files\753151208\FileRecv\_unpacked_20261112</code></dd>
+      <dt>已落盘明细</dt><dd id="fileInfo">86 个子目录 / 7,519 个文件 / 2.76 GB</dd>
+      <dt>已清理</dt><dd id="removedInfo">5 个残缺源文件（备份在 backup_残缺源文件_20261112，可恢复）</dd>
+      <dt>候选顺序</dt><dd>固定种子 23 → 文件名派生 926 → 定向变体 1,467 → 大字典增量 62,309</dd>
+      <dt>未纳入</dt><dd>28GB 超大字典（不落盘）、crark / password.def（RAR5 AES 不适配）</dd>
+      <dt>卡死判据</dt><dd>7z 进程数、CPU 时间增量、进度日志时间戳与累计条数四项同时比对</dd>
+    </dl>
+  </div>
+
+  <p class="foot">本页离线自包含。通过「打开进度窗口.cmd」启动本地服务后，每 15 秒真实重读 <code>logs/</code> 下日志并切换为「实时」；直接双击 HTML 时浏览器禁止跨文件读取，显示生成时刻快照。服务只监听 127.0.0.1，不写盘、不列目录、不提供写接口。</p>
+</div>
+
+<script>
+var SNAPSHOT={ok:133,wait:101,bad:0,removed:5,total:234,size:10.99,ndir:144,nfile:112671,
+  sum:180000,per:71437,
+  reps:[{n:"soushu2023.com",i:33000},{n:"soushu2023.com",i:33000},{n:"soushu2025.com",i:33000},{n:"其他站点",i:33000}],
+  pws:["123","cysjakt","cysjxs","muin","qxr","云泥之别"],alive:true,stamp:"2026-11-13 01:45 快照"};
+var LOGS=["logs/batch_20261112.jsonl","logs/sweep_20261112.jsonl","logs/extra_20261112.jsonl","logs/targeted_20261112.jsonl","logs/zip64_20261112.jsonl","logs/enum_20261112.jsonl","logs/cross_20261112.jsonl"];
+var PROG="logs/enum_progress_20261112.jsonl";
+var REMOVED="cache/删除记录_20261112.json";
+var PDFHITS="cache/pdf_hits_20261112.json",PDFSCAN="cache/pdf_scan_20261112.json";
+var EXTRE=/\.(zip|rar|7z|tar|lz4|apk|tmp|zi删p掉|zip欧拉|z968|tk|ra|rar删除|tar删除|1|2|3|002|001|003|z)$/i;
+function pkg(n){var s=n;for(var i=0;i<4;i++){if(EXTRE.test(s)){s=s.replace(EXTRE,"")}else{break}}return s}
+var lastTotal=-1,lastMove=Date.now(),flat=0;
+function parse(t){return t.split(/\r?\n/).filter(function(x){return x.trim()}).map(function(x){try{return JSON.parse(x)}catch(e){return null}}).filter(Boolean)}
+function grab(p){return fetch(p+"?t="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.text()})}
+function lab(n){var m=n.match(/[a-z0-9-]+\.(com|org|net|cn|cc|xyz)/i);if(m)return m[0];var q=n.match(/\[([^\]]{2,12})\]/);return q?q[1]:n.slice(0,14)}
+function fmt(x){return String(x).replace(/\B(?=(\d{3})+(?!\d))/g,",")}
+function render(d,live){
+  document.getElementById("mode").className="badge "+(live?"b-live":"b-snap");
+  document.getElementById("mode").textContent=live?"实时":"快照";
+  document.getElementById("stamp").textContent=d.stamp;
+  document.getElementById("nOk").innerHTML=d.ok+"<small>个包</small>";
+  document.getElementById("nWait").innerHTML=d.wait+"<small>个包</small>";
+  document.getElementById("nBad").innerHTML=d.bad+"<small>个包</small>";
+  document.getElementById("nSize").innerHTML=d.size.toFixed(2)+"<small>GB</small>";
+  document.getElementById("nTotal").textContent=d.total;
+  document.getElementById("lOk").textContent=d.ok;
+  document.getElementById("lWait").textContent=d.wait;
+  document.getElementById("lBad").textContent=d.bad;
+  document.getElementById("lRemoved").textContent=d.removed||0;
+  var t=d.total||1;
+  document.getElementById("sOk").style.width=(d.ok/t*100)+"%";
+  document.getElementById("sWait").style.width=(d.wait/t*100)+"%";
+  document.getElementById("sBad").style.width=(d.bad/t*100)+"%";
+  document.getElementById("progSum").textContent="累计已试 "+fmt(d.sum)+" 条";
+  document.getElementById("fileInfo").textContent=d.ndir+" 个子目录 / "+fmt(d.nfile)+" 个文件 / "+d.size.toFixed(2)+" GB";
+  document.getElementById("removedInfo").textContent=(d.removed||0)+" 个残缺源文件（备份在 backup_残缺源文件_20261112，可恢复）";
+  document.getElementById("pws").innerHTML=d.pws.map(function(p){return '<span class="chip">'+p+"</span>"}).join("");
+  document.getElementById("reps").innerHTML=d.reps.map(function(r){
+    var p=Math.min(100,r.i/d.per*100);
+    return '<div class="rep"><span class="nm">'+r.n+'</span><div class="bar"><div class="fill" style="width:'+p+'%"></div></div><span class="vv">'+fmt(r.i)+" / "+fmt(d.per)+"</span></div>"
+  }).join("");
+  var a=document.getElementById("alive");
+  a.className="alive"+(d.alive?"":" stale");
+  document.getElementById("aliveTx").textContent=d.alive?"T1 运行中 · 未卡死（6 个 7z 并发）":"疑似停住 · 检查 T1 后台任务";
+}
+async function refresh(){
+  try{
+    var latest={};
+    for(var i=0;i<LOGS.length;i++){
+      var rows=[];try{rows=parse(await grab(LOGS[i]))}catch(e){}
+      for(var j=0;j<rows.length;j++){
+        var r=rows[j],nm=pkg(r.name);if(!nm)continue;
+        var old=latest[nm];
+        if(old&&(old.status==="ok"||old.status==="skipped")&&r.status!=="ok"&&r.status!=="skipped")continue;
+        latest[nm]=r;
+      }
+    }
+    var removed={},rc=0;
+    try{var rd=JSON.parse(await grab(REMOVED));for(var z=0;z<rd.files.length;z++){removed[rd.files[z].name]=1;rc++}}catch(e){rc=SNAPSHOT.removed}
+    var pr=parse(await grab(PROG)),cur={},pws={};
+    for(var k=0;k<pr.length;k++)cur[pr[k].name||""]=pr[k];
+    for(var nm2 in latest){var rr=latest[nm2];if(rr.password&&rr.status==="ok")pws[rr.password]=1}
+    var vals=[];for(var n in cur)vals.push({n:lab(n),i:cur[n].idx||0});
+    vals.sort(function(a,b){return b.i-a.i});
+    var sum=vals.reduce(function(s,x){return s+x.i},0);
+    var now=Date.now();
+    if(sum>lastTotal){lastTotal=sum;lastMove=now;flat=0}else{flat++}
+    var alive=(now-lastMove<240000)||flat<3;
+    var all=Object.keys(latest).filter(function(x){return !removed[x]}).map(function(x){return latest[x]});
+    var st=SNAPSHOT;
+    try{var sj=JSON.parse(await grab("__stats"));st={dirs:sj.dirs,files:sj.files,
+      size:sj.bytes/1073741824};}catch(e){}
+    render({ok:all.filter(function(r){return r.status==="ok"||r.status==="skipped"}).length,
+      wait:all.filter(function(r){return ["stuck","exhausted","encrypted","nomatch","retry"].indexOf(r.status)>=0}).length,
+      bad:all.filter(function(r){return ["unsupported","error","timeout","extract_fail"].indexOf(r.status)>=0}).length,
+      removed:rc,total:all.length,size:st.size,ndir:st.dirs||SNAPSHOT.ndir,nfile:st.files||SNAPSHOT.nfile,
+      sum:sum,per:SNAPSHOT.per,reps:vals.slice(0,4),pws:Object.keys(pws).sort(),alive:alive,
+      stamp:new Date().toLocaleString("zh-CN",{hour12:false})},true);
+    await pdf();
+  }catch(e){render(SNAPSHOT,false)}
+}
+async function pdf(){
+  try{
+    var hits=JSON.parse(await grab(PDFHITS)),scan=JSON.parse(await grab(PDFSCAN));
+    var need=scan.filter(function(s){return s.state==="need_pw"});
+    // 命中后文件被改名成「xxx密码128000.pdf」，所以按去掉密码标记的基名比对
+    function base(n){return String(n).replace(/\.pdf$/i,"").split("密码")[0]}
+    var hn={};hits.forEach(function(h){hn[base(h.name)]=h.password});
+    var c={};hits.forEach(function(h){c[h.password]=(c[h.password]||0)+1});
+    document.getElementById("pdfSum").textContent=
+      "真加密 "+need.length+" 个 · 已找出 "+hits.length+" 个 · 已重命名 "+hits.length+" 个";
+    document.getElementById("pdfPw").textContent=Object.keys(c).map(function(k){return k+"×"+c[k]}).join("  ");
+    document.getElementById("pdfChips").innerHTML=Object.keys(c).sort(function(a,b){return c[b]-c[a]})
+      .map(function(k){return '<span class="chip">'+k+"　"+c[k]+" 个</span>"}).join("");
+    var left=need.filter(function(s){return !hn[base(s.name)]}).map(function(s){return s.name});
+    document.getElementById("pdfLeft").innerHTML=left.length
+      ? '<span>仍未破解 '+left.length+' 个：</span><span>'+left.map(function(x){
+          return x.replace(/\.pdf$/i,"")}).join(" / ")+"</span>"
+      : '<span>全部加密 PDF 已破解并改名。</span>';
+  }catch(e){}
+}
+render(SNAPSHOT,false);
+pdf();
+refresh();
+setInterval(refresh,15000);
+</script>
+</body>
+</html>

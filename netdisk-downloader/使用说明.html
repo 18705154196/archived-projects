@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>高速网盘下载器 · 使用说明（绿色版）</title>
+<style>
+  :root{ --bg:#f7f9fc; --card:#ffffff; --line:#e3e8ef; --txt:#1f2d3d; --sub:#67758a; --brand:#2f6fed; --ok:#1aa179; --warn:#e08a00; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Microsoft YaHei",Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt);line-height:1.7;padding:32px 16px}
+  .wrap{max-width:860px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 4px}
+  .lead{color:var(--sub);margin:0 0 24px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin:16px 0;box-shadow:0 1px 3px rgba(20,40,80,.04)}
+  h2{font-size:18px;margin:0 0 14px;display:flex;align-items:center;gap:8px}
+  .num{display:inline-flex;width:26px;height:26px;background:var(--brand);color:#fff;border-radius:50%;align-items:center;justify-content:center;font-size:14px;flex:none}
+  ol.steps{margin:0;padding-left:0;list-style:none;counter-reset:s}
+  ol.steps li{position:relative;padding:10px 0 10px 40px;border-bottom:1px dashed var(--line)}
+  ol.steps li:last-child{border-bottom:none}
+  ol.steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:10px;width:26px;height:26px;background:var(--ok);color:#fff;border-radius:50%;text-align:center;line-height:26px;font-size:13px}
+  code{background:#eef2f8;padding:2px 7px;border-radius:6px;font-size:13px;color:#0b4f9c}
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:6px 0 4px}
+  .flow .box{background:#eef4ff;border:1px solid #cfe0ff;color:#1b4fb0;padding:8px 12px;border-radius:10px;font-size:14px}
+  .flow .arr{color:var(--sub);font-weight:700}
+  .note{background:#fff8ec;border:1px solid #ffe2b0;color:#7a5300;border-radius:10px;padding:12px 14px;font-size:14px;margin-top:10px}
+  .ok{color:var(--ok);font-weight:600}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td,th{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#f1f5fb}
+  .foot{color:var(--sub);font-size:13px;text-align:center;margin-top:24px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>高速网盘下载器 · 绿色完整版</h1>
+  <p class="lead">aria2 多线程引擎 + AriaNg 管理界面 + 油猴网盘直链脚本，免安装、可整体拷进 U 盘携带。</p>
+
+  <div class="card">
+    <h2><span class="num">!</span>它是怎么“不限速”的</h2>
+    <div class="flow">
+      <span class="box">网盘网页</span><span class="arr">→</span>
+      <span class="box">油猴脚本提取直链</span><span class="arr">→</span>
+      <span class="box">aria2 十几线程并发</span><span class="arr">→</span>
+      <span class="box">满速下载</span>
+    </div>
+    <p style="margin:12px 0 0;color:var(--sub)">官方客户端限制单线程速度；脚本把真实下载地址交给本地 aria2，
+    用多线程并发拉取，从而绕开客户端限速。脚本本身不破解会员，只让下载更高效。</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">1</span>一键启动</h2>
+    <ol class="steps">
+      <li>插上 U 盘，进入本文件夹，<b>双击 <code>启动器.bat</code></b>。
+          它会自动：启动 aria2 引擎 → 打开 AriaNg 界面 → 打开百度网盘 → 弹出脚本安装文件。</li>
+      <li>（仅首次）在浏览器扩展商店安装 <b>“篡改猴 / Tampermonkey”</b>（或“脚本猫”）。</li>
+      <li>（仅首次）<b>双击打开</b> <code>油猴脚本\网盘直链下载助手.user.js</code>，篡改猴弹出提示点“安装”。</li>
+      <li>在网盘网页勾选文件 → 点页面上的 <b>“下载助手”</b> → <b>获取直链</b> → <b>推送到 Aria2</b>，
+          任务即在 AriaNg 中高速下载，文件落在 <code>下载\</code> 目录。</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">2</span>新电脑没有浏览器怎么办</h2>
+    <p style="margin:0 0 8px">直接双击 <code>启动器.bat</code>：若目标电脑没有 Chrome / Edge，它会自动询问是否下载
+    <b>绿色版 Chrome</b>（Chrome for Testing，免安装，约 200MB，走国内镜像加速）。
+    也可以手动双击 <code>下载便携浏览器.bat</code>。下载完成后文件在 <code>便携浏览器\</code>，
+    之后 <code>启动器.bat</code> 会自动优先使用它，无需目标电脑预装任何浏览器。</p>
+    <div class="note">本包所有路径都用 <code>%~dp0</code> 相对自身定位，U 盘盘符变成 D:/E:/F: 都能正常运行。
+    启动器也能认<strong>绿色版 / 改名版</strong>浏览器（如 <code>chromex.exe</code>、<code>edgex.exe</code>），
+    包括放在桌面上的；找到后会记进 <code>浏览器.txt</code>。路径特别的话，直接在该文件里写一行 exe 全路径即可强制指定。</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">3</span>并发会自己调，不用管</h2>
+    <p style="margin:0 0 10px">以前是死钉在 16 线程。机器闲着当然快，但你一旦同时干别的事（开一堆网页、剪视频、跑编译），
+    16 线程会把 CPU / 内存 / 磁盘全占住，整台机器卡到动不了。</p>
+    <p style="margin:0 0 10px">现在启动时会顺带拉起一个守护（任务栏里那个<b>最小化的 PowerShell 窗口</b>），
+    每 3 秒看一次负载，自己决定用几线程：</p>
+    <table>
+      <tr><th>档位</th><th>压力指数</th><th>单文件线程</th><th>同时任务上限</th></tr>
+      <tr><td>极速</td><td>&lt; 0.50</td><td>16</td><td>8</td></tr>
+      <tr><td>标准</td><td>0.50 ~ 0.66</td><td>12</td><td>5</td></tr>
+      <tr><td>均衡</td><td>0.66 ~ 0.78</td><td>8</td><td>4</td></tr>
+      <tr><td>省资源</td><td>0.78 ~ 0.87</td><td>4</td><td>2</td></tr>
+      <tr><td>极简</td><td>≥ 0.87</td><td>2</td><td>1</td></tr>
+    </table>
+    <div class="note">压力指数取 <b>CPU 占用 / 可用内存比例 / 磁盘队列长度</b> 三者中最紧张的一个。
+    <b>降档立刻生效，升档要连续确认 9 秒</b>——卡了要马上救，压力刚回落就猛踩油门会来回抖。
+    改的是<b>正在下载的任务</b>，已下的分片不作废、不重下。<br>
+    想看它干了什么，打开 <code>自适应日志.txt</code>；不想要自适应，删掉 <code>自适应并发.ps1</code> 即可，
+    并发会退回固定 16 线程。</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">4</span>支持哪些网盘</h2>
+    <p style="margin:0">百度网盘、阿里云盘、天翼云盘、迅雷云盘、夸克网盘、中国移动云盘、UC网盘、123云盘（共八大网盘）。</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">5</span>免转存全自动通道（夸克实战通过）</h2>
+    <p style="margin:0 0 8px">双击 <code>调试浏览器.bat</code>（内置暴力猴 + LinkSwift，远程调试 9333），<b>登录网盘</b>；
+    再双击 <code>网盘直链下载.bat</code>：<code>1</code> 刷新清单 → <code>2</code> 取链自检 →
+    <code>3</code> 推送 aria2 → <code>4</code> 看进度 → <code>5</code> 预览整理 / <code>6</code> 执行整理。</p>
+    <table>
+      <tr><th>环节</th><th>游客态</th><th>登录态</th></tr>
+      <tr><td>取直链</td><td>能拿到真实 URL</td><td>能拿到真实 URL</td></tr>
+      <tr><td>直链实测</td><td><b>412</b>，被 CDN 拒</td><td class="ok">206，真实数据可读</td></tr>
+      <tr><td>实战结果</td><td>下载不了</td><td class="ok">5/5 推送成功，4 个已完整落地、字节精确匹配</td></tr>
+    </table>
+    <div class="note"><b>网盘空间满不影响</b>：全程走分享页接口，没有「保存到网盘」这一步（百度 13.7GB 大文件除外）。
+    下载开始后<b>可以关闭浏览器</b>，直链已写进 aria2 任务；下次取新链接再打开调试浏览器并登录即可。<br>
+    换分享链接或重新登录后，页面 token 会全部更换，报 <code>41020</code> 就选 <code>1</code> 刷新清单。
+    <b>新版按分享页原始目录结构落盘</b>：总文件夹、子目录都会在本地还原。<b>注意</b>：16 线程分段写入会让磁盘文件大小虚高，判断进度请以 aria2 为准。</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">6</span>常见问题</h2>
+    <table>
+      <tr><th>现象</th><th>处理</th></tr>
+      <tr><td>AriaNg 一直“连接中”</td><td>确认 <code>启动器.bat</code> 已运行（后台有 aria2 最小化窗口）；允许本机 6800 端口通过防火墙。</td></tr>
+      <tr><td>获取直链失败 / 412</td><td>先在网盘网页<b>登录</b>。游客态直链会被 CDN 拒；夸克分享页<b>无需转存</b>，空间满也能下。百度大文件仍需保存到网盘。</td></tr>
+<tr><td>报 41020 token 校验异常</td><td>页面刷新或重新登录后旧 token 作废，用 <code>网盘直链下载.bat</code> 选 <code>1</code> 刷新清单。</td></tr>
+<tr><td>下载途中能关浏览器吗</td><td>能。直链和 Cookie 已写进 aria2 任务；下次取新链接再打开调试浏览器登录。</td></tr>
+<tr><td>文件都十几 GB 了，进度怎么才百分之几</td><td>16 线程分段写入的稀疏假象，以 aria2 / AriaNg 进度为准。</td></tr>
+<tr><td>下载的文件是散的，没有一个总文件夹</td><td>早期版本平铺了文件，<b>下完也不会自动整合</b>。新版已按原始目录结构落盘；旧文件用 <code>网盘直链下载.bat</code> 选 <code>5</code> 预览、<code>6</code> 归位，仍在下载的会自动跳过。</td></tr>
+<tr><td>整理时找不到我下载的文件</td><td>文件不在包内默认的「下载」目录时，先设 <code>QUARK_DL_DIR</code> 指向它，或在命令行把目录作为第一个参数传给 bat。</td></tr>
+      <tr><td>速度仍不理想</td><td>受网盘免费账号带宽策略影响；多线程能明显改善，但非破解会员限速。</td></tr>
+      <tr><td>想改保存位置</td><td>编辑 <code>aria2\aria2.conf</code> 里的 <code>dir=</code>。</td></tr>
+    </table>
+  </div>
+
+  <p class="foot">最终版 2026-11-10 · 组件：aria2 1.37.0（GPL）· AriaNg 1.3.15（MIT）· LinkSwift v1.1.3 网盘直链下载助手（开源）· Chrome for Testing（Google 官方免安装）</p>
+</div>
+</body>
+</html>

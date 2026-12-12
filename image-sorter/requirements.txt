@@ -1,0 +1,28 @@
+# 图片分类整理器 依赖
+# 运行环境：Python 3.10+ (推荐 3.11/3.12)
+
+# 核心依赖（来自 packaging/app.spec 的 hiddenimports）
+numpy>=1.24.0
+pillow>=10.0.0
+onnxruntime>=1.16.0
+tokenizers>=0.15.0
+PySide6>=6.6.0
+
+# 可选：进程/内存探测（软依赖）
+#   gui/app.py    内存预检（每个 worker 峰值约 1.6GB，不够时劝退）
+#   gui/runner.py auto_config() 按物理核数 + 可用内存给并发建议
+# 两处都在 try/except 内：不装也能正常启动与运行，
+# 仅并发建议退化为「按 4 核 / 4GB 估算」，内存预检跳过。
+psutil>=5.9.0            # ← 可选，不装不影响功能
+
+# 注：本项目全程不使用 cv2 / OpenCV（tools/rating.py 顶部注释即写明"不依赖 cv2"，
+#     其余模块零 cv2 引用），故此处刻意不声明 opencv-python。
+
+# 图片格式支持
+# PIL._webp, PIL._imaging 由 pillow 提供
+
+# 开发/打包依赖
+# pyinstaller>=6.0.0
+
+# 可选：GPU 加速 onnxruntime（如有 CUDA 环境）
+# onnxruntime-gpu>=1.16.0

@@ -1,0 +1,7 @@
+{
+  "jobs": 4,
+  "password_dirs": ["passwords"],
+  "seven_zip": null,
+  "unrar": null,
+  "_说明": "jobs=并发数; password_dirs=密码本目录(相对本工具根目录或绝对路径); seven_zip/unrar=留空则自动查找"
+}

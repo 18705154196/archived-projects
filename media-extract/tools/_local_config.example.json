@@ -1,0 +1,13 @@
+{
+  "_note": "把本文件复制成 tools/_local_config.json，按本机实际情况填写。_local_config.json 属个人信息，禁止归档。",
+  "qq_uin": "<你的QQ号>",
+  "qq_root": "D:\\Documents\\Tencent Files",
+  "organizer_dir": "D:\\organizer",
+  "organizer_baseline": "D:\\organizer\\store\\data.json",
+  "archive_stage_dir": "F:\\媒体提取",
+  "archive_link_dir": "F:\\媒体提取\\链接整理",
+  "archive_out_dir": "<整合包目录>\\out",
+  "local_cache_dir": "F:\\媒体提取\\本地缓存",
+  "unpack_passwords_dir": "D:\\unpack-tool\\passwords",
+  "qq_txt_dir": "D:\\qq-local-agent\\threads"
+}

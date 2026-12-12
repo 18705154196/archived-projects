@@ -1,0 +1,48 @@
+﻿这个目录是我改代码时用的自测脚本，日常不用。可以把整个目录删掉，不影响自动收集。
+
+19 套、共 1047 项（双屏机器；单屏会多跑 3 条单屏专用断言，共 1050），
+全部离线可跑（不启动 QQ、不联网、不碰窗口）：
+
+    cd /d D:\qq-local-agent
+    runtime\python\python.exe _开发自测\selftest_sink.py
+
+  selftest_cmd.py          .cmd 启动链路 + 根目录整洁度（151 项）
+  selftest_noflash.py      子进程不闪窗 + 零子进程查询（32 项）
+  selftest_vdisplay.py     藏身屏：挑屏 + 缩窗防跨屏 + 只挪 QQNT + 归位 + 持续保持 + 独立运行归位（76 项，双屏时跑这么多）
+  selftest_guard_auto.py   闸门/调度（111 项）
+  selftest_video_click.py  点下载按钮（87 项）
+  selftest_sink.py         归集器（112 项，含 MPEG-TS 伪装 .mp4 不漏收）
+  selftest_watch.py        界面看守（76 项）
+  selftest_serve.py        常驻/编排（50 项）
+  selftest_forward.py      收转发图（44 项）
+  selftest_sources.py      类别范围/语音文档不收（37 项）
+  selftest_report.py       接收报告（31 项）
+  selftest_group_hunt.py   巡群（28 项）
+  selftest_launch.py       启动器 + 启动后归位（34 项）
+  selftest_video_only.py   只点视频（25 项）
+  selftest_e2e.py          端到端（22 项）
+  selftest_hunt_loop.py    常驻盯群（18 项）
+  selftest_encoding.py     GBK 控制台出口编码兜底（31 项）
+  selftest_loop_resilience.py  单轮异常不致死 + 运行时状态全沙盘隔离（9 项）
+  selftest_thread_expand.py    逐层展开转发 + 去重 + txt 格式对齐管道（37 项）
+
+probe_monitors.py 是只读枚举全部显示路径的工具（看有没有闲置虚拟屏）；
+probe_vdisplay_uia.py 是「藏身屏能不能点」的探针：自造一个原生窗口放到藏身屏，
+       分别用 UIA Invoke / Legacy / 真实鼠标 / PostMessage 点它，四种全 PASS 才算出结论。
+       它不碰 QQ，换机器或重装驱动后先跑这个（要双屏环境，单屏会直接 SKIP）。
+probe_thread_read.py / probe_msg_tree.py / probe_card_click.py 是「新 QQ 消息文本能不能读」的
+       只读探针（分别看 ml-item 文本、子树属性、卡片点击前后的窗口变化）。
+probe_tray_qq.py 只读列出托盘里的 QQ 图标；加 --click 走「你会手动点托盘」的同一路径
+       把主面板唤出来，不用 ShowWindow（那是 11-13 假死的嫌疑动作）。
+probe_console_watch.py 是「盯桌面看有没有闪控制台」的取证工具；
+probe_query_loop.py / probe_cmdline.py 是进程查询的 AB 对照。
+
+probe_access.py / probe_drill.py 是界面探测工具，默认只读；
+2026-11-13 事故就是这类探测把 QQ 搞成「能画不能点」，别在运行中的 QQ 上乱跑。
+ui_probe*.json / drill_clicks.jsonl 是它们的输出存档。
+
+rebuild_cmd_expand.py 用 Python 按行重建「展开转发并提链接.cmd」（纯 ASCII / CRLF / 无 BOM）。
+       别用 shell heredoc 直接写反斜杠，会被层层转义改坏（实测 D:/ 变 D://、\r\n 变 /r/n）。
+verify_cmd_chain.py 验证该 .cmd 的两个分支：展开失败 → 不动链接库；展开成功 → 自动跑管道。
+       它把 call 那行换成「子命令设置错误码」的替身；不能直接用批处理的 exit /b，
+       那会结束整个批处理，后面的行根本不执行（第一版就是这么误判成 FAIL 的）。

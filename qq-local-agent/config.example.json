@@ -1,0 +1,37 @@
+{
+  "_说明": "复制为 config.json 后按需修改。所有字段都可留空，留空即最保守（不回任何人）。",
+
+  "self_names": ["在这里填小号的昵称或群名片"],
+  "_self_names": "被 @ 时用于匹配的名字。留空数组表示任何点名 @ 都算，但不建议。",
+
+  "groups": [],
+  "_groups": "允许回话的群名白名单（按界面显示的群名，不是群号）。空数组=不回任何群。",
+
+  "private_allow": [],
+  "_private_allow": "允许回话的私聊对象昵称。空数组=不回任何私聊。这不是放行所有人。",
+
+  "reply_all_groups": false,
+  "_reply_all_groups": "默认 false：群里只有被 @ 才拟稿。改 true 会回所有群消息，风险显著上升，别开。",
+
+  "max_drill_depth": 3,
+  "_max_drill_depth": "合并转发最多往下钻几层（套娃聊天记录）。3 层覆盖绝大多数情况。",
+
+  "max_cards_per_round": 6,
+  "_max_cards_per_round": "每轮最多点开几张转发卡片，防止一次触发过多下载。",
+
+  "card_delay_ms": 700,
+  "_card_delay_ms": "点开每张卡片后的等待毫秒数，给客户端下载媒体的时间。",
+
+  "read_limit": 30,
+  "_read_limit": "每轮读取最近多少条消息。",
+
+  "rate_per_chat": 2,
+  "rate_window": 300,
+  "rate_per_hour": 8,
+  "_rate": "限速：单个会话 5 分钟内最多 2 条，全局每小时最多 8 条。",
+
+  "_uin_说明": "media_sink 用的 QQ 号只用于定位本地缓存目录，不是登录凭证。当前本机有效值是 <UIN>（官方客户端已登录并正在产生缓存）。换新号时改这里即可，不需要扫码、不需要密码。",
+  "uin": "<UIN>",
+  "data_root": "D:\\Documents\\Tencent Files",
+  "output": "D:\\qq-local-agent\\output"
+}

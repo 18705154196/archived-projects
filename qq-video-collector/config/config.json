@@ -1,0 +1,28 @@
+{
+  "qq_data_roots": [],
+  "accounts": [],
+  "output_dir": "",
+  "extra_source_dirs": [],
+  "organize": "by_group",
+  "date_folders": true,
+  "min_size_kb": 64,
+  "stable_seconds": 8,
+  "poll_interval_seconds": 30,
+  "copy_cover": true,
+  "move_instead_of_copy": false,
+  "video_extensions": [
+    "3gp",
+    "avi",
+    "flv",
+    "m4v",
+    "mkv",
+    "mov",
+    "mp4",
+    "ts",
+    "wmv"
+  ],
+  "group_mappings": {},
+  "baseline_epoch": 0,
+  "group_sessions": [],
+  "cleanup_inbox_after_archive": true
+}

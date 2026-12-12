@@ -1,0 +1,25 @@
+# 夜间离线任务清单示例
+# 用法:./night-batch.sh tasks.txt
+# 说明:每行一个任务;# 开头为注释,空行自动忽略
+# 适合夜间挂机:文档总结、批量改写、代码解释、日志归类等
+
+把下面这段代码的逻辑用三句话讲清楚,并指出潜在bug:
+def process(data):
+    result = []
+    for i in range(len(data)):
+        result.append(data[i] * 2)
+    return result
+
+用中文写一封商务邮件,主题是"项目延期一周的说明",语气要诚恳但不卑不亢
+
+把下面这段会议纪要压缩成5 条以内的要点,每条不超过20字:
+本次会议讨论了Q3 产品路线图,市场部反馈竞品降价压力,研发部认为需延后两个功能,
+设计部提出改版方案,最终决定下周一前给出结论。
+
+列出Python 中处理大文件读取的5 种常用方法,并各写一行代码示例
+
+帮我把这段英文技术文档翻译成中文,保持专业术语准确:
+The model leverages attention mechanisms to compute context-aware representations.
+
+对这段用户反馈做情感分类(正面/中性/负面)并说明理由:
+"用了三天,速度确实快了不少,但是内存占用有点高。"

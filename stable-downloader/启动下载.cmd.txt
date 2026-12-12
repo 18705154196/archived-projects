@@ -1,0 +1,54 @@
+@echo off
+setlocal enabledelayedexpansion
+title 稳定下载器 v3.1
+cd /d "%~dp0"
+
+set "OUT=%~dp0downloads"
+if not exist "%OUT%" mkdir "%OUT%"
+
+echo ============================================
+echo   稳定下载器 v3.1  -  多镜像 + 多线程 + 断点续传
+echo   文件保存到: %OUT%
+echo   直接回车退出
+echo ============================================
+
+:ask
+echo.
+set "URL="
+set /p "URL=粘贴下载链接: "
+if not defined URL goto end
+if /i "%URL%"=="q" goto end
+
+echo %URL% | findstr /i /c:"github.com" /c:"raw.githubusercontent.com" /c:"codeload.github.com" >nul
+if not errorlevel 1 goto gh
+
+echo %URL% | findstr /i /c:"huggingface.co" >nul
+if not errorlevel 1 goto hf
+
+goto plain
+
+:gh
+echo.
+echo [GitHub] 三镜像并行，aria2 自动挑最快的源
+aria2c.exe --conf-path=download.conf --dir="%OUT%" -x 16 -s 24 -k 1M --max-tries=5 --retry-wait=3 --uri-selector=adaptive "https://ghfast.top/%URL%" "https://gh-proxy.com/%URL%" "%URL%"
+goto done
+
+:hf
+echo.
+echo [HuggingFace] 已切到国内镜像 hf-mirror.com
+set "HFURL=!URL:https://huggingface.co/=https://hf-mirror.com/!"
+aria2c.exe --conf-path=download.conf --dir="%OUT%" -x 16 -s 16 -k 1M --max-tries=5 --retry-wait=3 "!HFURL!"
+goto done
+
+:plain
+echo.
+echo [直链] 多线程下载
+aria2c.exe --conf-path=download.conf --dir="%OUT%" -x 8 -s 8 -k 1M --max-tries=5 --retry-wait=3 "%URL%"
+
+:done
+echo.
+echo ---- 本次结束 ----
+goto ask
+
+:end
+endlocal

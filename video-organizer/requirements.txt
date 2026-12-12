@@ -1,0 +1,19 @@
+# 视频整理工具 v1.0 依赖
+# 运行环境：Python 3.10+ (推荐 3.11/3.12)
+
+# 核心依赖
+opencv-python>=4.8.0
+numpy>=1.24.0
+
+# ffmpeg 封装（用于 extract_frames.py 抽帧）
+imageio-ffmpeg>=0.4.9
+
+# 注：本项目不用 psutil。
+#     psutil 属于「图片分类整理器」（那里有 gui/runner.py 做 auto_config），
+#     本目录根本没有 runner.py；本工具的并发/线程策略直接写在
+#     video_organizer.py 与 classify_folders.py 内（含 OPENBLAS/OMP 线程限制），
+#     不依赖任何内存/进程探测库。
+
+# 开发/测试依赖（可选）
+# pytest>=7.0.0
+# pytest-cov>=4.0.0

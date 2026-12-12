@@ -1,0 +1,2 @@
+# Write the full path of chrome.exe / msedge.exe here (one line).
+# Leave it as-is or delete this file to auto-detect a browser.

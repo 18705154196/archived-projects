@@ -1,0 +1,20 @@
+const fs = require('fs');
+const { PDFDocument } = require('pdf-lib');
+const pngPath = process.argv[2];
+const outPath = process.argv[3];
+(async () => {
+  const pngBytes = fs.readFileSync(pngPath);
+  const pdfDoc = await PDFDocument.create();
+  const png = await pdfDoc.embedPng(pngBytes);
+  const iw = png.width;
+  const ih = png.height;
+  const pw = 595.28;
+  const ph = 841.89;
+  const scale = Math.min(pw / iw, ph / ih);
+  const dw = iw * scale;
+  const dh = ih * scale;
+  const page = pdfDoc.addPage([pw, ph]);
+  page.drawImage(png, { x: (pw - dw) / 2, y: (ph - dh) / 2, width: dw, height: dh });
+  fs.writeFileSync(outPath, await pdfDoc.save());
+  console.log('Wrote', outPath, 'png=', iw + 'x' + ih);
+})().catch(e => { console.error('ERROR', e); process.exit(1); });

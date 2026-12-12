@@ -1,0 +1,1638 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>文件去重工具</title>
+<script>
+/* IE 内核拦截层（必须严格 ES5：只用 var/function/字符串拼接）。
+   本界面大量使用 ES6+（箭头函数 91 处、const 162 处、模板字符串 204 处、
+   async/await、fetch、??），IE8/IE11 打开只会满屏脚本错误 + 白壳，
+   用户看到的是"打开了但什么都没有"，比报错更难排查。
+   所以在这里最先判断 UA，命中就把整页换成一张纯文本提示层，
+   并把 location.href 原样显示出来（IE 里用户没别的地方能拿到这个地址）。
+   注意：本段自己绝不能出现 const/let/箭头函数/模板字符串，否则 IE 先 SyntaxError。 */
+(function () {
+  var ua = navigator.userAgent || "";
+  if (!/MSIE [0-9]|Trident\/|Edge\/[0-9]/i.test(ua)) { return; }
+  var addr = String(location.href);
+  var box = "<div style=\"position:fixed;left:0;top:0;right:0;bottom:0;"
+    + "z-index:99999;background:#ffffff;color:#111111;overflow:auto;"
+    + "padding:40px 32px;font:14px/1.9 'Microsoft YaHei',SimSun,sans-serif;\">"
+    + "<div style=\"max-width:780px;margin:0 auto;\">"
+    + "<h1 style=\"font-size:20px;line-height:1.6;margin:0 0 16px;\">"
+    + "请用 Chrome / Edge / Firefox / 360 / QQ 浏览器打开</h1>"
+    + "<p style=\"margin:0 0 10px;\">"
+    + "当前是 IE 内核浏览器，本工具界面不支持 IE（界面用到了 IE 不认识的新语法）。</p>"
+    + "<p style=\"margin:0 0 6px;\">"
+    + "请把下面这个地址复制出来，粘到 Chrome / Edge / Firefox / 360 / QQ 浏览器的地址栏：</p>"
+    + "<p style=\"margin:0 0 16px;\">"
+    + "<input type=\"text\" readonly value=\"" + addr + "\" "
+    + "style=\"width:100%;padding:9px 10px;border:1px solid #bbbbbb;"
+    + "font:13px Consolas,'Courier New',monospace;\" "
+    + "onclick=\"this.select();\" /></p>"
+    + "<p style=\"margin:0 0 8px;\">"
+    + "同一地址也写在程序目录下的 <b>data\\界面地址.txt</b> 里，可以直接打开那个文件抄地址。</p>"
+    + "<p style=\"margin:0;\">提示：Windows 7 上若只装了 IE，请先装 Chrome 或 Firefox；"
+    + "也可用 Edge、360 浏览器、QQ 浏览器、搜狗浏览器。</p>"
+    + "</div></div>";
+  document.write(box);
+})();
+</script>
+<!-- 内联空图标：避免离线环境请求 /favicon.ico 拿到 404 污染控制台 -->
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#f2f4f7; --card:#fff; --line:#e3e6ea; --line2:#eef0f3;
+  --txt:#1c2024; --muted:#6b7280; --muted2:#9aa1ab;
+  --pri:#2563eb; --pri-d:#1d4ed8; --pri-l:#eff4ff;
+  --danger:#dc2626; --danger-l:#fef2f2;
+  --ok:#059669; --ok-l:#ecfdf5;
+  --warn:#b45309; --warn-l:#fffbeb;
+  --r:10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg); color:var(--txt); font-size:13px;
+  font-family:-apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit;cursor:pointer;border:1px solid var(--line);
+  background:#fff;color:var(--txt);border-radius:7px;padding:6px 11px;font-size:12.5px}
+button:hover{background:#f7f8fa}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.pri{background:var(--pri);border-color:var(--pri);color:#fff;font-weight:600}
+button.pri:hover{background:var(--pri-d)}
+/* 主按钮禁用时必须**彻底失去主色**：只降不透明度的话，整条底座里它是唯一带颜色的
+   元素，用户仍会当成"可以点"，而「执行（移入回收站）」恰恰是最不能误点的那个。 */
+button.pri:disabled,button.pri:disabled:hover{background:#cbd5e1;border-color:#cbd5e1;
+  color:#f8fafc;opacity:.75;box-shadow:none}
+button.danger{background:#fff;border-color:#f3c4c4;color:var(--danger)}
+button.danger:hover{background:var(--danger-l)}
+button.sm{padding:3px 8px;font-size:12px;border-radius:6px}
+input[type=number],input[type=text],select{
+  width:100%;padding:6px 9px;border:1px solid var(--line);border-radius:7px;
+  font-size:12.5px;font-family:inherit;background:#fff;color:var(--txt)}
+input:focus,select:focus{outline:none;border-color:var(--pri);box-shadow:0 0 0 3px #2563eb1a}
+label.row{display:flex;align-items:center;gap:7px;cursor:pointer;padding:3px 0}
+input[type=checkbox]{width:15px;height:15px;accent-color:var(--pri);cursor:pointer;flex:none}
+
+.app{display:grid;grid-template-columns:302px 1fr;height:100vh;overflow:hidden}
+.side{background:var(--card);border-right:1px solid var(--line);
+  overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.main{overflow-y:auto;padding:14px 16px 92px;position:relative}
+
+h1{font-size:14.5px;margin:0;letter-spacing:.2px;display:flex;align-items:center;gap:6px}
+.sub{color:var(--muted);font-size:11.5px;margin-top:4px;line-height:1.5}
+.h2{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;
+  letter-spacing:.6px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:11px 12px}
+.tag{display:inline-block;padding:1px 6px;border-radius:5px;font-size:10.5px;
+  font-weight:600;background:var(--pri-l);color:var(--pri);vertical-align:middle}
+.tag.gray{background:#f1f3f5;color:var(--muted)}
+.tag.red{background:var(--danger-l);color:var(--danger)}
+.tag.green{background:var(--ok-l);color:var(--ok)}
+.tag.amber{background:var(--warn-l);color:var(--warn)}
+/* v2.2 S3：合集只读组的徽标 —— 灰蓝、固定最左状态位。
+   刻意不用绿色/红色：绿色在这个界面里是"可回收"的承诺，红色是"危险"，
+   只读组两者都不是，它只是"仅供参考"。 */
+.tag.ro{background:#eef2f8;color:#4c6484}
+/* 只读提示的说明块：中性灰蓝，不用 .hint 的琥珀色（琥珀=要你行动） */
+.hint.vro{background:#f4f6fa;border-color:#dbe3ee;color:#3f556e}
+/* 只读组的来源副行（PRD 6.3.1）：单夹「合集夹 <路径>」/ 跨夹「跨 M 个合集夹」。
+   用 --muted 而不是更淡的 --muted2：这行是"这是哪一批"的判断依据，不是装饰。 */
+.vsrc{font-size:11px;color:var(--muted);margin-top:2px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+/* 汇总条里的独立一位：左侧一道分隔线，数字用中性灰，绝不绿色高亮 */
+.stat.ro{border-left:2px solid var(--line);padding-left:9px}
+.stat.ro b{color:var(--muted);font-size:15px}
+
+.drives{display:flex;flex-direction:column;gap:5px;max-height:196px;overflow-y:auto}
+.drive{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;
+  border:1px solid transparent;cursor:pointer}
+.drive:hover{background:#f7f8fa}
+.drive.on{background:var(--pri-l);border-color:#c7d7fe}
+.drive .dn{font-weight:600;font-size:12.5px;font-family:ui-monospace,Consolas,monospace}
+.drive .dl{color:var(--muted);font-size:11px;flex:1;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.drive .df{color:var(--muted2);font-size:10.5px}
+
+.bar{height:5px;background:#eceff3;border-radius:99px;overflow:hidden;margin:9px 0 6px}
+.bar>i{display:block;height:100%;width:0;background:var(--pri);border-radius:99px;
+  transition:width .25s}
+
+.tabs{display:flex;gap:6px;margin-bottom:12px;position:sticky;top:0;z-index:5;
+  background:var(--bg);padding:2px 0 9px}
+.tab{display:flex;align-items:center;gap:7px;padding:8px 14px;border-radius:9px;
+  border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:600;
+  color:var(--muted);cursor:pointer}
+.tab.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.tab .n{background:#0000000f;border-radius:99px;padding:1px 7px;font-size:11px}
+.tab.on .n{background:#ffffff2e}
+
+.stats{display:flex;gap:20px;flex-wrap:wrap;margin-bottom:12px}
+.stat{display:flex;flex-direction:column;gap:1px}
+.stat b{font-size:17px;font-weight:700;letter-spacing:-.3px}
+.stat span{font-size:11px;color:var(--muted)}
+/* 口径备注：只在需要区分"用户视角 vs 动作视角"的数字下面出现一行小字 */
+.stat i.tip{font-style:normal;font-size:10px;line-height:1.25;color:var(--muted2);
+  max-width:132px;margin-top:1px}
+
+.grp{background:var(--card);border:1px solid var(--line);border-radius:var(--r);
+  margin-bottom:8px;overflow:hidden}
+.grp.danger{border-color:#f6d3d3;background:#fffafa}
+.gh{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer}
+.gh:hover{background:#fafbfc}
+.gh .sz{font-weight:700;font-size:13px;font-family:ui-monospace,Consolas,monospace;
+  min-width:74px}
+.gh .meta{color:var(--muted);font-size:11.5px;flex:1;display:flex;gap:8px;
+  align-items:center;overflow:hidden;flex-wrap:wrap}
+.gh .chev{color:var(--muted2);font-size:11px;transition:transform .15s;flex:none}
+.grp.open .chev{transform:rotate(90deg)}
+.paths{padding:0 12px 10px;display:none;flex-direction:column;gap:5px}
+.grp.open .paths{display:flex}
+.p{display:flex;align-items:center;gap:8px;padding:5px 8px;background:#f8f9fb;
+  border-radius:6px;font-size:12px}
+.p .pp{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  text-align:left;font-family:ui-monospace,Consolas,monospace;
+  font-size:11.5px}
+.p .ps{color:var(--muted2);font-size:10.5px;flex:none}
+.p .keep{background:var(--ok-l);color:var(--ok);border:1px solid #b7ebd4}
+
+.dock{position:fixed;left:302px;right:0;bottom:0;background:#fffffff2;
+  backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:10px 16px;
+  display:flex;align-items:center;gap:10px;z-index:20}
+.dock .info{flex:1;font-size:12.5px;color:var(--muted)}
+.dock .info b{color:var(--txt);font-size:14px}
+
+.mask{position:fixed;inset:0;background:#0f172a66;display:none;z-index:50;
+  align-items:center;justify-content:center;padding:26px}
+.mask.on{display:flex}
+.modal{background:#fff;border-radius:14px;max-width:820px;width:100%;
+  max-height:82vh;display:flex;flex-direction:column;overflow:hidden;
+  box-shadow:0 18px 50px #0f172a33}
+.modal .mh{padding:14px 18px;border-bottom:1px solid var(--line);font-weight:700;
+  display:flex;align-items:center;gap:8px}
+.modal .mb{padding:12px 18px;overflow-y:auto;font-size:12px}
+.modal .mf{padding:11px 18px;border-top:1px solid var(--line);display:flex;
+  justify-content:flex-end;gap:8px;background:#fafbfc}
+.mrow{display:flex;gap:10px;padding:4px 0;border-bottom:1px dashed var(--line2)}
+.mrow .mp{flex:1;font-family:ui-monospace,Consolas,monospace;font-size:11px;
+  word-break:break-all;color:#374151}
+
+.empty{padding:56px 20px;text-align:center;color:var(--muted2);font-size:13px;
+  line-height:1.9}
+.hint{background:var(--warn-l);border:1px solid #fde68a;color:#92400e;
+  border-radius:8px;padding:8px 10px;font-size:11.5px;line-height:1.6}
+.hint.blue{background:var(--pri-l);border-color:#c7d7fe;color:#1e40af}
+.log{font-family:ui-monospace,Consolas,monospace;font-size:10.5px;color:var(--muted);
+  max-height:110px;overflow-y:auto;line-height:1.65;white-space:pre-wrap;
+  word-break:break-all}
+.spin{width:13px;height:13px;border:2px solid #ffffff55;border-top-color:#fff;
+  border-radius:50%;display:inline-block;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* ---------- v2.1 视频归集 ---------- */
+.vbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.vbar .seg{display:flex;border:1px solid var(--line);border-radius:8px;
+  overflow:hidden;background:var(--card)}
+.vbar .seg button{border:0;border-radius:0;padding:5px 10px;font-size:12px;
+  background:transparent;color:var(--muted)}
+.vbar .seg button.on{background:var(--pri);color:#fff;font-weight:600}
+.vbar .grow{flex:1}
+.card-act{display:flex;gap:6px;margin-left:auto;flex:none}
+.vg{background:var(--card);border:1px solid var(--line);border-radius:var(--r);
+  margin-bottom:8px;overflow:hidden}
+.vg.protected{border-color:#f6d3d3;background:#fffafa}
+.vg.overlap{border-color:#c7d7fe}
+.vgh{display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer}
+.vgh:hover{background:#fafbfc}
+.vgh .vt{flex:1;min-width:0;overflow:hidden}
+.vgh .vt b{font-size:13px;font-weight:700;display:block;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.vgh .vt .sub{margin-top:2px;display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.vgh .vr{text-align:right;flex:none;font-size:11.5px;color:var(--muted);
+  font-family:ui-monospace,Consolas,monospace}
+.vgh .vr b{display:block;font-size:13px;color:var(--txt)}
+.vbody{display:none;border-top:1px solid var(--line2);padding:8px 12px 11px}
+.vg.open .vbody{display:block}
+.vp{border:1px solid var(--line2);border-radius:8px;margin-bottom:7px;
+  overflow:hidden;background:#fcfcfd}
+.vp.sel{border-color:#c7d7fe;background:var(--pri-l)}
+.vp.off{opacity:.62}
+.vph{display:flex;align-items:center;gap:8px;padding:7px 9px;flex-wrap:nowrap}
+/* min-width:0 是必需的：缺了它，flex 子项不会收缩到内容宽度以下，
+   长文件名会把体积/状态/徽标一路挤到第二行去。 */
+.vph .nm{font-weight:600;font-size:12.5px;flex:1;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.vph .sz{font-family:ui-monospace,Consolas,monospace;font-size:12px;flex:none;
+  white-space:nowrap}
+.vph .tag,.vph .badge{flex:none;white-space:nowrap}
+/* 证据强度：只说"核到哪一步"，不做任何判定 */
+.lv{flex:none;white-space:nowrap;border:1px solid var(--line);border-radius:5px;
+  padding:0 5px;font-size:10.5px;color:#4b5563;background:#f8fafc}
+.lv-full{background:#eaf7ee;border-color:#c6e7d1;color:#186b3a}
+.lv-prefix{background:#eef4ff;border-color:#cfdcfb;color:#1e40af}
+.lv-sample{background:#fff8e6;border-color:#fde68a;color:#92400e}
+.lv-blocked{background:#fdecec;border-color:#f6d3d3;color:#a12121}
+.vpath{display:flex;align-items:center;gap:6px;padding:0 9px 6px;font-size:11px;
+  color:#4b5563;font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+/* 路径里的「位置」按钮不许被挤成竖排两行（.vpath 的 break-all 会被继承下来） */
+.vpath button{flex:none;white-space:nowrap;word-break:normal}
+/* 注意：不要复用 .drive —— 左侧盘符列表用 .drive + dataset.root 定位，
+   roots()/allDrives() 会 querySelectorAll('.drive') 并读它的 input，
+   视频行里的盘符 chip 一旦用同名类会把 undefined 塞进扫描根目录。 */
+.vpath .vchip{flex:none;background:#eef2f7;color:#475569;border-radius:5px;
+  padding:1px 5px;font-size:10.5px;font-family:inherit}
+.vev{padding:0 9px 7px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.vev .ev{background:#f4f6f8;border:1px solid var(--line2);border-radius:5px;
+  padding:1px 6px;font-size:10.5px;color:#4b5563}
+.vact{padding:0 9px 8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.subrow{display:flex;align-items:center;gap:6px;padding:3px 9px 3px 22px;
+  font-size:11px;color:var(--muted2);font-family:ui-monospace,Consolas,monospace;
+  word-break:break-all}
+.subrow .lbl{flex:none;background:#f1f3f5;border-radius:4px;padding:0 5px;
+  font-size:10px;color:var(--muted)}
+.adrow{display:flex;align-items:center;gap:6px;padding:3px 9px 3px 22px;
+  font-size:11px;color:var(--muted);font-family:ui-monospace,Consolas,monospace;
+  word-break:break-all}
+.adrow .why{flex:none;color:var(--warn);font-family:inherit;font-size:10.5px}
+.vfold{background:var(--card);border:1px dashed var(--line);border-radius:var(--r);
+  padding:9px 12px;margin-bottom:8px;color:var(--muted);font-size:12px;
+  display:flex;align-items:center;gap:8px;cursor:pointer}
+.vnote{background:#fff8e6;border:1px solid #fde68a;border-radius:var(--r);
+  padding:9px 12px;margin-bottom:10px;font-size:12px;line-height:1.65;color:#7c4a03}
+.vnote b{color:#92400e}
+.vnote .mlist{display:none;margin-top:6px;font-family:ui-monospace,Consolas,monospace;
+  font-size:11px;color:#7c4a03}
+.vnote.open .mlist{display:block}
+.vnote .mlist div{padding:1px 0;word-break:break-all}
+.chk{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12px}
+.chk .ic{flex:none;width:16px;text-align:center;font-weight:700}
+.chk.ok .ic{color:var(--ok)}
+.chk.bad .ic{color:var(--danger)}
+.chk .tx{color:#374151}
+.mini{font-size:10.5px;color:var(--muted2)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div>
+      <h1>文件去重 <span class="tag">v2.1</span></h1>
+      <div class="sub">单文件 · 整个文件夹 · 程序安装<br>离线运行，删除一律进回收站</div>
+    </div>
+
+    <div class="card">
+      <div class="h2">扫描位置</div>
+      <div class="drives" id="drives"><div class="sub">读取中…</div></div>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <button class="sm" onclick="allDrives(1)" style="flex:1">全选</button>
+        <button class="sm" onclick="allDrives(0)" style="flex:1">清空</button>
+      </div>
+      <div style="margin-top:7px">
+        <input type="text" id="extra" placeholder="也可粘贴目录，多个用 ; 分隔">
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="h2">参数</div>
+      <div class="sub" style="margin-bottom:3px">单文件最小大小 (KB)</div>
+      <input type="number" id="minsize" value="16" min="0" step="1">
+      <div class="sub" style="margin:8px 0 3px">文件夹判定门槛</div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <input type="number" id="dirmin" value="3" min="1" step="1" style="width:64px">
+        <span class="sub" style="margin:0">个文件 /</span>
+        <input type="number" id="dirbytes" value="32" min="0" step="1" style="width:70px">
+        <span class="sub" style="margin:0">KB</span>
+      </div>
+      <div class="sub" style="margin:8px 0 3px">核对并发线程</div>
+      <select id="workers" onchange="S.workerTouched=true">
+        <option value="1">1（机械盘推荐）</option>
+        <option value="2" selected>2</option>
+        <option value="3">3</option>
+        <option value="4">4</option>
+        <option value="5">5</option>
+        <option value="6">6（固态盘）</option>
+      </select>
+      <div class="sub" id="whint" style="margin:3px 0 0"></div>
+      <label class="row" style="margin-top:9px">
+        <input type="checkbox" id="usecache" checked>复用历史核对结果（增量更快）
+      </label>
+      <label class="row">
+        <input type="checkbox" id="fulverify" checked>全量校验（最严格）
+      </label>
+      <label class="row">
+        <input type="checkbox" id="dodirs" checked>识别重复文件夹
+      </label>
+      <label class="row">
+        <input type="checkbox" id="programs" checked>识别程序安装
+      </label>
+      <label class="row">
+        <input type="checkbox" id="skipapp" checked>跳过程序内的图标/小图（推荐）
+      </label>
+      <div class="sub" style="margin:8px 0 3px">额外排除目录（每行一个）</div>
+      <input type="text" id="skip" placeholder="D:\某目录">
+      <button class="pri" id="btnscan" style="width:100%;margin-top:11px"
+        onclick="startScan()">开始扫描</button>
+      <button class="sm" id="btnstop" style="width:100%;margin-top:6px"
+        onclick="stopScan()" disabled>停止</button>
+      <div class="bar"><i id="pbar"></i></div>
+      <div class="sub" id="ptext" style="margin:0">就绪</div>
+    </div>
+
+    <div class="card">
+      <div class="h2" style="display:flex;align-items:center">
+        <span style="flex:1">运行日志</span>
+        <button class="sm" onclick="showActions()" style="font-size:10.5px;padding:2px 7px">操作记录</button>
+      </div>
+      <div class="log" id="log">—</div>
+      <div class="sub" id="dbinfo" style="margin-top:6px"></div>
+      <button class="sm" style="width:100%;margin-top:7px" onclick="quitApp()">退出程序</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="tabs">
+      <div class="tab on" id="tab-files" onclick="switchTab('files')">
+        重复文件 <span class="n" id="n-files">0</span></div>
+      <div class="tab" id="tab-dirs" onclick="switchTab('dirs')">
+        重复文件夹 <span class="n" id="n-dirs">0</span></div>
+      <div class="tab" id="tab-progs" onclick="switchTab('progs')">
+        程序安装 <span class="n" id="n-progs">0</span></div>
+      <div class="tab" id="tab-videos" onclick="switchTab('videos')">
+        视频归集 <span class="n" id="n-videos">0</span></div>
+      <span style="flex:1"></span>
+      <button class="sm" onclick="selAll(1)">全选</button>
+      <button class="sm" onclick="selAll(0)">清空</button>
+      <button class="sm" onclick="exportCsv()">导出清单</button>
+    </div>
+
+    <div class="stats" id="summary"></div>
+    <div id="notice"></div>
+    <div id="list"><div class="empty">还没有扫描结果<br>
+      在左边选好位置，点「开始扫描」</div></div>
+  </main>
+</div>
+
+<div class="dock">
+  <div class="info" id="selinfo">未选择任何组</div>
+  <span id="dock-base" style="display:flex;align-items:center;gap:10px">
+    <select id="mode" style="width:172px" onchange="render()">
+      <option value="keep_shortest">保留路径最短的一份</option>
+      <option value="keep_newest">保留修改时间最新</option>
+      <option value="keep_oldest">保留修改时间最早</option>
+    </select>
+    <button onclick="preview()" id="btnprev" disabled>预览清单</button>
+    <button class="pri" onclick="execNow(false)" id="btnexec" disabled>执行去重</button>
+  </span>
+  <span id="dock-video" style="display:none;align-items:center;gap:8px">
+    <select id="vaction" style="width:196px" onchange="onVAction(this.value)">
+      <option value="export_only">动作 D：仅导出清单</option>
+      <option value="clean_incomplete">动作 A：清理未完整</option>
+      <option value="clean_ads">动作 B：只清理广告</option>
+      <option value="clean_folder">动作 C：清理整个文件夹</option>
+    </select>
+    <button onclick="deepVerify()" id="btnverify">深度校验</button>
+    <button onclick="videoPreview(false)" id="btnvprev" disabled>干跑预览</button>
+    <button class="pri" onclick="videoPreview(true)" id="btnvexec" disabled>执行（移入回收站）</button>
+  </span>
+</div>
+
+<div class="mask" id="mask" onclick="if(event.target===this)closeMask()">
+  <div class="modal">
+    <div class="mh" id="mh">预览</div>
+    <div class="mb" id="mb"></div>
+    <div class="mf" id="mf"></div>
+  </div>
+</div>
+
+<script>
+let S = {tab:'files', data:{files:[],dirs:[],progs:[],videos:[]}, sel:new Set(),
+         stats:{}, busy:false, showAll:false,
+         /* ---------- v2.1 视频归集（与上面三个 Tab 完全隔离） ---------- */
+         vsel:new Set(),        // 勾选的视频组 id（不用下标：深度校验后组 id 会重排）
+         vparts:new Set(),      // 逐条勾选的份（动作 A/B 用，存 part id）
+         vadpick:new Set(),     // 逐条勾选的广告（动作 B，存广告路径）
+         vopen:new Set(),       // 展开的组 id
+         vads:new Set(),        // 展开了广告明细的份 id
+         vfilter:'all',         // 筛选器：全部/有可回收/未完整/疑似/受保护
+         vaction:'export_only', // 默认动作 D：仅导出清单（不删任何东西）
+         vnoref:false,          // "无参照"折叠区是否展开
+         vmulti:[],             // 多正片夹列表（R3）
+         vmultiOpen:false,      // 多正片夹路径是否展开
+         vnoref_n:0,            // 无参照组数（R4）
+         vplan:null,            // 上一次干跑预览的结果（token / plan_id / items）
+         vbusy:false,
+         workerTouched:false};  // 用户手选过线程后，自动建议不再覆盖
+const $ = id => document.getElementById(id);
+
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function hs(n){n=+n||0;const u=['B','KB','MB','GB','TB'];let i=0;
+  while(n>=1024&&i<4){n/=1024;i++}return (i===0?n.toFixed(0):n.toFixed(1))+' '+u[i];}
+
+/* ---------- 启动 ---------- */
+async function boot(){
+  const r = await (await fetch('/api/drives')).json();
+  const box = $('drives'); box.innerHTML='';
+  // v2.3：线程建议按"最慢的一块盘"取值，不能按各盘相加；
+  // 用户手选过就不再自动改（对齐「视频图片去重工具」v2.0.15 的教训）。
+  const usable=(r.drives||[]).filter(d=>d.type!=='光驱'&&d.type!=='无效'&&d.total);
+  const slowest=usable.reduce((acc,d)=>{
+    const w=(d.type==='可移动'||d.type==='网络')?2:(d.type==='硬盘'?4:2);
+    return Math.min(acc,w);
+  },6);
+  const recw=usable.length?Math.min(4,slowest):2;
+  if(!S.workerTouched){
+    const sel=$('workers');
+    if(![...sel.options].some(o=>+o.value===recw)){
+      const o=document.createElement('option');
+      o.value=String(recw); o.textContent=String(recw)+'（建议，已自动选中）';
+      sel.insertBefore(o,sel.firstChild);
+    }
+    sel.value=String(recw);
+    $('whint').textContent='建议 '+recw+'（按最慢的盘取值；你手选过则保持你的选择）';
+  }
+  (r.drives||[]).forEach((d,i)=>{
+    if(d.type==='光驱'||d.type==='无效'||!d.total) return;
+    const el = document.createElement('div');
+    el.className='drive'; el.dataset.root=d.root;
+    el.innerHTML = `<input type="checkbox" onclick="event.stopPropagation();this.parentNode.classList.toggle('on',this.checked)">
+      <span class="dn">${esc(d.root.replace('\\\\',''))}</span>
+      <span class="dl">${esc(d.label||d.type)}</span>
+      <span class="df">${hs(d.free)} 可用</span>`;
+    el.onclick = e=>{ if(e.target.tagName!=='INPUT'){
+      const cb=el.querySelector('input'); cb.checked=!cb.checked;
+      el.classList.toggle('on',cb.checked);} };
+    // 硬盘默认不勾（避免误扫全盘），只有非系统数据盘也先不勾，交给用户
+    box.appendChild(el);
+  });
+  if(!box.children.length) box.innerHTML='<div class="sub">未发现可用磁盘</div>';
+  const h = (location.hash||'').replace('#','');
+  const [hk, hv] = h.split(':');          // #videos:vg1 → 直接展开某个组（截图/深链用）
+  if(['files','dirs','progs','videos'].includes(hk)) switchTab(hk);
+  if(hv) S.vopen.add(hv);
+  poll();
+}
+function allDrives(on){
+  document.querySelectorAll('.drive').forEach(e=>{
+    e.querySelector('input').checked=!!on; e.classList.toggle('on',!!on);
+  });
+}
+function roots(){
+  const out=[];
+  document.querySelectorAll('.drive').forEach(e=>{
+    if(e.querySelector('input').checked) out.push(e.dataset.root);
+  });
+  ($('extra').value||'').split(/[;\n]/).map(s=>s.trim()).filter(Boolean)
+    .forEach(p=>out.push(p));
+  return out;
+}
+
+/* ---------- 扫描 ---------- */
+async function startScan(){
+  const rs = roots();
+  if(!rs.length){ alert('请先选择要扫描的磁盘或目录'); return; }
+  const cfg = {
+    min_size: (+$('minsize').value||0)*1024,
+    workers: +$('workers').value,
+    use_cache: $('usecache').checked,
+    full_verify: $('fulverify').checked,
+    do_dirs: $('dodirs').checked,
+    programs: $('programs').checked,
+    skip_app_resources: $('skipapp').checked,
+    dir_min_files: +$('dirmin').value||1,
+    dir_min_bytes: (+$('dirbytes').value||0)*1024,
+    skip_dirs: ($('skip').value||'').split('\n').map(s=>s.trim()).filter(Boolean),
+  };
+  $('btnscan').disabled=true; $('btnstop').disabled=false;
+  S.sel.clear(); S.data={files:[],dirs:[],progs:[],videos:[]};
+  S.vsel.clear(); S.vparts.clear(); S.vadpick.clear(); S.vopen.clear();
+  S.vplan=null; S.vmulti=[]; S.vmultiOpen=false; S.vnoref_n=0; S.vfilter='all';
+  $('list').innerHTML='<div class="empty">扫描中，请稍候…</div>';
+  const r = await (await fetch('/api/scan',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({roots:rs,cfg})})).json();
+  if(!r.ok){ alert(r.error||r.msg||'启动失败'); $('btnscan').disabled=false; }
+}
+async function stopScan(){ await fetch('/api/stop',{method:'POST'}); }
+
+let pollT=null;
+async function poll(){
+  try{
+    const s = await (await fetch('/api/state')).json();
+    const wasBusy = S.busy;
+    S.busy = s.busy;
+    const p = s.progress||{};
+    $('ptext').textContent = s.busy
+      ? (p.message||'处理中') + (p.total? `  ${p.done}/${p.total}`:'')
+      : (s.stats && s.stats.scanned ? '扫描完成' : '就绪');
+    $('pbar').style.width = (p.total? Math.min(100, p.done/p.total*100):0) + '%';
+    if(s.logs && s.logs.length){
+      const l=$('log'); const atBottom = l.scrollHeight-l.scrollTop-l.clientHeight<30;
+      l.textContent = s.logs.join('\n');
+      if(atBottom) l.scrollTop = l.scrollHeight;
+    }
+    if(s.db) $('dbinfo').textContent = `核对记录 ${s.db.files} 条 / ${s.db.volumes} 块盘`;
+    if(s.counts && typeof s.counts.videos==='number')
+      $('n-videos').textContent = s.counts.videos;
+    $('btnscan').disabled = !!s.busy;
+    $('btnstop').disabled = !s.busy;
+    if(s.seq !== S.seq){ S.seq = s.seq; await loadAll(); }
+  }catch(e){}
+  clearTimeout(pollT); pollT=setTimeout(poll, 900);
+}
+
+let S_seqInit=false;
+async function loadAll(){
+  for(const k of ['files','dirs','progs']){
+    const r = await (await fetch('/api/result?kind='+k)).json();
+    S.data[k] = r.items||[];
+    if(k==='files') S.stats = r.stats||{};
+  }
+  const rv = await (await fetch('/api/result?kind=videos')).json();
+  S.data.videos = rv.items||[];
+  S.stats = rv.stats || S.stats;        // 服务端给的是同一份统计，取谁都一样
+  S.vmulti = rv.multi_main||[];
+  S.vnoref_n = rv.noref_groups||0;
+  S.sel.clear(); S.vsel.clear(); S.vparts.clear(); S.vadpick.clear();
+  S.vplan = null;
+  // 组 id 会在深度校验/执行后重排，展开态只保留仍然存在的
+  const alive = new Set(S.data.videos.map(g=>g.id));
+  S.vopen = new Set([...S.vopen].filter(x=>alive.has(x)));
+  render();
+}
+
+/* ---------- 渲染 ---------- */
+function switchTab(t){
+  S.tab=t; S.sel.clear(); S.showAll=false;
+  // 注意：切 Tab 只清「三个旧 Tab 的下标选择」，不清任何 S.data，也**不清
+  // S.vsel**（用户在视频 Tab 勾好的东西，切走再切回来不能丢）。
+  ['files','dirs','progs','videos'].forEach(k=>$('tab-'+k).classList.toggle('on',k===t));
+  const onV = (t==='videos');
+  $('dock-base').style.display = onV?'none':'flex';
+  $('dock-video').style.display = onV?'flex':'none';
+  if(location.hash!=='#'+t) history.replaceState(null,'','#'+t);
+  render();
+}
+
+function summary(){
+  const st=S.stats||{};
+  const f=S.data.files.length, d=S.data.dirs.length, p=S.data.progs.length;
+  const v=S.data.videos.length;
+  /* v2.2 S3：「只读提示」是**独立一位**，既不并入「视频可回收」，也不绿色高亮。
+     颜色是承诺：视频可回收里的数字必须真能删；只读组一个字节都删不了，
+     混进同一个数字里就是让用户以为点了就能省下那些空间。 */
+  const roN = st.video_readonly_groups||0, roB = st.video_readonly_bytes||0;
+  $('n-files').textContent=f; $('n-dirs').textContent=d; $('n-progs').textContent=p;
+  $('n-videos').textContent=v;
+  const items=[
+    ['扫描文件', (st.scanned||0).toLocaleString()],
+    ['目录', (st.dirs||0).toLocaleString()],
+    ['重复文件可回收', hs(st.reclaim_files)],
+    ['重复文件夹可回收', hs(st.reclaim_dirs)],
+    // 裁定 S1：组级「视频可回收」= 可勾选且非 keeper 的份占用之和（用户视角：
+    // "我勾上能省多少"）；而动作真正会删多少在预览弹层里按动作级单独算，
+    // 两者口径不同，所以这里必须把差别写出来，否则用户会对不上数。
+    ['视频可回收', st.reclaim_video?hs(st.reclaim_video):'—',
+     '按可勾选份计，实际释放以预览为准'],
+    // v2.2 S3：独立位（中性灰、绝不并入上一格）
+    ['只读提示', roN?(roN+' 组 / '+hs(roB)):'—',
+     '仅供参考，不可一键清理', roN?'ro':''],
+    ['未完整份数', (st.video_incomplete||0)],
+    ['受保护跳过', (st.video_protected_skip||0)],
+    // PRD 6.1 的汇总条线框里没有「多正片夹」这一格（视频可回收 │ 只读提示 │
+    // 未完整 │ 受保护跳过）。这个数仍然在 stats.video_multi_main_folders 里，
+    // 由下面的合集提示条（vMultiNote）承载，不再单占一格。
+    ['用时', (st.seconds||0)+' 秒'],
+  ];
+  $('summary').innerHTML = items.map(([k,v,tip,cls])=>
+    `<div class="stat${cls?' '+cls:''}"${tip?` title="${esc(tip)}"`:''}><b>${esc(v)}</b><span>${esc(k)}</span>${
+      tip?`<i class="tip">${esc(tip)}</i>`:''}</div>`).join('');
+
+  let notice='';
+  if(st.bait) notice += `<div class="hint" style="margin-bottom:10px">检测到 ${st.bait} 个终端防护诱饵文件（!!! 开头），已自动排除在处置清单外，不会被误删。</div>`;
+  if(S.tab==='files'){
+    // v2.1 的预期变更：视频不再出现在这一页。不说明的话用户会以为工具漏了视频。
+    notice += `<div class="hint blue" style="margin-bottom:10px">视频文件已交由「视频归集」处理，本页不含视频。</div>`;
+  }
+  if(st.video_error) notice += `<div class="hint" style="margin-bottom:10px">视频归集这一轮没跑起来（${esc(st.video_error)}），其它三类结果不受影响。</div>`;
+  if(st.reclaim_video===0 && v && S.tab==='videos'){
+    notice += `<div class="hint" style="margin-bottom:10px">这些视频组目前没有可安全清理的份（要么只有一份、要么都还没核对完），只能导出清单。</div>`;
+  }
+  if(roN && S.tab==='videos'){
+    // 只读组的解释放在提示条里，同样不并入可回收那一段
+    notice += `<div class="hint vro" style="margin-bottom:10px">其中 ${roN} 组是<b>只读提示</b>（${hs(roB)}，来自合集/剧集文件夹）：工具不判断哪份是正片，所以只报告、只导出，<b>不提供一键清理</b>，请手动确认后自行处理。</div>`;
+  }
+  if(S.tab==='videos' && st.video_io_budget_hit){
+    // 必须让用户知道"这次结果是不完整的"，否则会把「片段核对」当成最终结论
+    notice += `<div class="hint" style="margin-bottom:10px">还有 ${st.video_io_budget_hit} 组没核完（读盘预算用尽，只做到「片段核对」），结果不算最终结论，可点「深度校验」补核。</div>`;
+  }
+  notice += `<div class="hint blue" style="margin-bottom:10px">三类结果可能有重叠：整个文件夹重复时，里面的文件也会出现在「重复文件」里。建议先处理文件夹，再处理剩余文件。</div>`;
+  $('notice').innerHTML = notice;
+}
+
+function render(){
+  summary();
+  const t=S.tab;
+  if(t==='files') renderFiles();
+  else if(t==='dirs') renderDirs();
+  else if(t==='videos') renderVideos();
+  else renderProgs();
+  updateDock();
+}
+
+/* 按当前保留策略排序：第一个就是要保留的那份 */
+function orderFor(a, mode){
+  const c = a.slice();
+  if(mode==='keep_newest')
+    c.sort((x,y)=>(y.mtime||0)-(x.mtime||0) || (x.path.length-y.path.length));
+  else if(mode==='keep_oldest')
+    c.sort((x,y)=>(x.mtime||0)-(y.mtime||0) || (x.path.length-y.path.length));
+  else
+    c.sort((x,y)=>(x.path.length-y.path.length) || x.path.localeCompare(y.path));
+  return c;
+}
+function curMode(){ return $('mode').value; }
+
+function renderFiles(){
+  const d=S.data.files;
+  if(!d.length){ $('list').innerHTML='<div class="empty">没有发现重复文件</div>'; return; }
+  const lim = S.showAll? d.length : 200;
+  const mode = curMode();
+  let h='';
+  d.slice(0,lim).forEach((g,i)=>{
+    const cls = (g.danger||g.in_prog)?'grp danger':'grp';
+    const tags = [];
+    if(g.in_prog) tags.push(`<span class="tag amber" title="位于程序安装目录内部，删掉程序可能无法启动">在「${esc(g.in_prog)}」程序内</span>`);
+    if(g.danger) tags.push('<span class="tag red">系统/程序目录 · 慎删</span>');
+    if(g.zero) tags.push('<span class="tag gray">空文件</span>');
+    tags.push(`<span class="tag gray">${esc(g.kind)}</span>`);
+    h += `<div class="${cls}" id="g${i}">
+      <div class="gh" onclick="toggle(${i})">
+        <input type="checkbox" ${S.sel.has(i)?'checked':''}
+          onclick="event.stopPropagation();pick(${i},this.checked)">
+        <span class="sz">${esc(g.size_h)}</span>
+        <span class="meta"><span>${g.count} 份</span>${tags.join('')}
+          <span style="color:var(--muted2)">可回收 ${esc(g.reclaim_h)}</span></span>
+        <span class="chev">▶</span>
+      </div>
+      <div class="paths">${orderFor(g.files, mode).map((f,j)=>{
+        return `<div class="p">
+          <span class="pp" title="${esc(f.path)}">${esc(f.path)}</span>
+          ${j===0?'<span class="ps keep">保留</span>':''}
+          <span class="ps">${esc(f.mtime?new Date(f.mtime*1000).toLocaleDateString():'')}</span>
+          <button class="sm" data-reveal="${esc(f.path)}">位置</button>
+        </div>`;}).join('')}</div>
+    </div>`;
+  });
+  if(d.length>lim) h+=`<div style="text-align:center;padding:14px">
+    <button onclick="S.showAll=true;render()">显示全部 ${d.length} 组</button></div>`;
+  $('list').innerHTML=h;
+}
+
+function renderDirs(){
+  const d=S.data.dirs;
+  if(!d.length){ $('list').innerHTML='<div class="empty">没有发现内容完全相同的文件夹</div>'; return; }
+  const lim = S.showAll? d.length : 150;
+  let h='';
+  d.slice(0,lim).forEach((g,i)=>{
+    const tags=[];
+    if(g.is_prog) tags.push('<span class="tag red">程序目录 · 慎删</span>');
+    if(g.is_pkg) tags.push('<span class="tag amber">安装包</span>');
+    if(g.in_prog) tags.push(`<span class="tag amber" title="位于程序安装目录内部">在「${esc(g.in_prog)}」程序内</span>`);
+    if(g.danger) tags.push('<span class="tag red">系统位置</span>');
+    if(g.covered) tags.push(`<span class="tag gray">另 ${g.covered} 份已含在外层</span>`);
+    h+=`<div class="grp${(g.danger||g.in_prog)?' danger':''}" id="dg${i}">
+      <div class="gh" onclick="toggleD(${i})">
+        <input type="checkbox" ${S.sel.has(i)?'checked':''}
+          onclick="event.stopPropagation();pickD(${i},this.checked)">
+        <span class="sz">${esc(g.size_h)}</span>
+        <span class="meta">
+          <span>${g.files} 个文件</span><span>${g.copies} 份相同</span>
+          ${tags.join('')}
+          ${g.prog?`<span style="color:var(--pri)">${esc(g.prog)}</span>`:''}
+        </span>
+        <span class="chev">▶</span>
+      </div>
+      <div class="paths">${orderFor(g.dirs, curMode()).map((x,j)=>`
+        <div class="p">
+          <span class="pp" title="${esc(x.path)}">${esc(x.path)}</span>
+          <span class="ps">${x.files} 个文件</span>
+          ${j===0?'<span class="ps keep">保留</span>':''}
+          <button class="sm" data-dir="${esc(x.path)}">内容</button>
+          <button class="sm" data-reveal="${esc(x.path)}">位置</button>
+        </div>`).join('')}</div>
+    </div>`;
+  });
+  if(d.length>lim) h+=`<div style="text-align:center;padding:14px">
+    <button onclick="S.showAll=true;render()">显示全部 ${d.length} 组</button></div>`;
+  $('list').innerHTML=h;
+}
+
+function renderProgs(){
+  const d=S.data.progs;
+  if(!d.length){ $('list').innerHTML=`<div class="empty">没有发现同一程序装了两份<br>
+    <span style="font-size:12px">（需要程序带有版本资源信息，绿色版/精简版可能识别不到）</span></div>`; return; }
+  let h='';
+  d.forEach((g,i)=>{
+    const sameSets = (g.identical_sets||[]).filter(s=>s.length>=2);
+    const maxSame = sameSets.length ? Math.max(...sameSets.map(s=>s.length)) : 0;
+    const tags=[];
+    if(maxSame >= g.copies) tags.push('<span class="tag red">内容完全相同</span>');
+    else if(maxSame >= 2) tags.push(`<span class="tag amber">其中 ${maxSame} 份相同</span>`);
+    else tags.push('<span class="tag amber">不同版本 / 内容不同</span>');
+    if(g.danger) tags.push('<span class="tag red">系统位置</span>');
+    const inSet = new Set();
+    sameSets.forEach(s=>s.forEach(p=>inSet.add(p)));
+    h+=`<div class="grp${g.danger?' danger':''}">
+      <div class="gh" onclick="this.parentNode.classList.toggle('open')">
+        <input type="checkbox" ${S.sel.has(i)?'checked':''}
+          onclick="event.stopPropagation();pick(${i},this.checked)">
+        <span class="sz" style="min-width:auto">x${g.copies}</span>
+        <span class="meta">
+          <b style="color:var(--txt)">${esc(g.name)}</b>
+          <span>${esc(g.company||'—')}</span>
+          <span>版本 ${esc((g.versions||[]).join(' / ')||'未知')}</span>
+          ${tags.join('')}
+          ${g.reclaim?`<span style="color:var(--muted2)">可回收 ${hs(g.reclaim)}</span>`:''}
+        </span>
+        <span class="chev">▶</span>
+      </div>
+      <div class="paths">${g.items.map(it=>`
+        <div class="p">
+          <span class="pp" title="${esc(it.dir)}">${esc(it.dir)}</span>
+          <span class="ps">${hs(it.size)} / ${it.files} 文件</span>
+          <span class="ps">v${esc(it.version||'?')}</span>
+          ${inSet.has(it.dir)?'<span class="ps keep">与他份相同</span>':'<span class="ps">独立版本</span>'}
+          <button class="sm" data-reveal="${esc(it.dir)}">位置</button>
+        </div>`).join('')}</div>
+    </div>`;
+  });
+  $('list').innerHTML=h;
+}
+
+
+/* ================================================================
+   v2.1 视频归集（第四个 Tab）
+   设计约束（ARCH §T04 / 附录 B）：
+     * 判定、颜色、文案全部由服务端给（status_color / status_text /
+       evidence[].text），前端**不写任何判定表** —— 以后改口径只改一处；
+     * 默认零勾选；任何"预设"按钮只勾选、不执行；
+     * 字幕行永远置灰、永远不参与预设；
+     * 视频组绝不进 /api/execute（callExec 里另有硬拦）。
+   ================================================================ */
+const V_FILTERS = [['all','全部'],['reclaim','有可回收'],
+                   ['incomplete','未完整'],['suspect','疑似'],
+                   ['readonly','只读'],['protected','受保护']];
+
+function vList(){ return S.data.videos||[]; }
+function vGroup(id){ return (S.data.videos||[]).find(g=>g.id===id)||null; }
+
+function vFilterFn(g, f){
+  f = f || S.vfilter;
+  const sc = g.status_count||{};
+  if(f==='readonly') return !!g.readonly;
+  if(f==='reclaim') return (g.reclaim_unique||0)>0;
+  if(f==='incomplete') return (sc.incomplete||0)>0;
+  if(f==='suspect') return (sc.suspect||0)>0;
+  if(f==='protected') return !!g.protected;
+  return true;
+}
+/* 噪音组：只有一份、且没有任何可清理内容 → 折叠起来，不渲染明细 */
+function vNoise(g){
+  return g.count===1 && !(g.reclaim_unique||0);
+}
+function vtoast(msg){
+  const el=$('vmsg'); if(!el) return;
+  el.textContent = msg||'';
+  clearTimeout(vtoast._t);
+  if(msg) vtoast._t = setTimeout(()=>{ el.textContent=''; }, 8000);
+}
+
+function renderVideos(){
+  const all = vList();
+  if(!all.length){
+    $('list').innerHTML = `<div class="empty">还没有视频归集结果<br>
+      <span style="font-size:12px">在左边选好位置点「开始扫描」。
+      视频走独立通道，按「内容完整度」判定，不看名字也不看大小</span></div>`;
+    return;
+  }
+  const vis = all.filter(g=>vFilterFn(g));
+  const noise = vis.filter(vNoise);
+  const main = vis.filter(g=>!vNoise(g));
+  const lim = S.showAll? main.length : 200;
+
+  let h = vToolbar(all, vis.length);
+  h += vMultiNote();
+  h += main.slice(0,lim).map(vGroupHtml).join('');
+  if(main.length>lim){
+    h += `<div style="text-align:center;padding:14px">
+      <button onclick="S.showAll=true;render()">显示全部 ${main.length} 组</button></div>`;
+  }
+  if(noise.length){
+    h += `<div class="vfold" onclick="S.vnoref=!S.vnoref;render()">
+      <span>${S.vnoref?'▾':'▸'}</span>
+      无参照 ${noise.length} 组（只有一份、或没有可安全清理的份）
+      <span class="mini">${S.vnoref?'点收起':'点开查看'}</span></div>`;
+    if(S.vnoref) h += noise.map(vGroupHtml).join('');
+  }
+  $('list').innerHTML = h;
+}
+
+function vToolbar(all, nVis){
+  const segs = V_FILTERS.map(([k,t])=>{
+    const n = all.filter(g=>vFilterFn(g,k)).length;
+    return `<button class="${S.vfilter===k?'on':''}"
+      onclick="S.vfilter='${k}';render()">${t} ${n}</button>`;
+  }).join('');
+  return `<div class="vbar">
+    <div class="seg">${segs}</div>
+    <button class="sm" onclick="presetIncomplete()">勾选未完整</button>
+    <button class="sm" onclick="presetAds()">勾选广告</button>
+    <button class="sm" onclick="clearVPick()">清空勾选</button>
+    <span class="grow"></span>
+    <span class="mini" id="vmsg"></span>
+    <span class="mini">筛选后 ${nVis} 组 · 已勾选 ${S.vsel.size} 组${S.vparts.size?' / '+S.vparts.size+' 份':''}</span>
+  </div>`;
+}
+
+/* R3：多正片夹必须显式提示，不能只写在日志里。
+   v2.2 S3 起口径变了：这类夹**不再整夹排除**，而是夹内每个视频各自成为候选，
+   成组后作「只读提示」。提示语必须跟着改，否则界面在说旧口径。 */
+function vMultiNote(){
+  const n = (S.stats&&S.stats.video_multi_main_folders)||(S.vmulti||[]).length;
+  if(!n) return '';
+  const paths = (S.vmulti||[]).map(x=>
+    `<div>${esc(x.dir||x)} <span class="mini">${x.n_video?('· '+x.n_video+' 个视频'):''}
+     ${x.bytes?('· '+hs(x.bytes)):''}</span></div>`).join('');
+  return `<div class="vnote${S.vmultiOpen?' open':''}">
+    <b>发现 ${n} 个含多个正片的文件夹（合集/剧集），夹内每个视频都已单独列为候选。</b>
+    这类视频不做"哪份是正片"的判断：成组的只作<b>只读提示</b>（可导出清单，
+    不能一键清理），请在下面带「只读」徽标的组里手动确认。
+    <a href="javascript:void 0" onclick="event.stopPropagation();S.vmultiOpen=!S.vmultiOpen;render()"
+      style="color:#92400e">${S.vmultiOpen?'收起路径':'展开路径'}</a>
+    <div class="mlist">${paths||'<div>（路径明细见左侧扫描日志）</div>'}</div>
+  </div>`;
+}
+
+/* 状态码 → 中文由服务端 status_text 给（见 vStatusText），前端**不写判定表**。
+   证据强度四档的措辞按 PRD 6.3 固定说法，这四句话是给人看的解释，不是判定。 */
+const V_LEVEL_TEXT = {full:'已整份核对', prefix:'与完整版逐字节对上',
+                      sample:'只核了片段', blocked:'读不了'};
+
+/* 取服务端给的状态中文：组内找一份该状态的，用它的 status_text。
+   找不到（理论上不会）就退回状态码本身，绝不自己编词。 */
+function vStatusText(g, code){
+  const p = (g.parts||[]).find(x=>x.status===code);
+  if(p && p.status_text) return p.status_text;
+  return code;
+}
+
+/* 只读组的来源副行（PRD 6.3.1）：单夹给「合集夹 <路径>」，跨夹给「跨 M 个合集夹」。
+   合集夹路径常常又深又长（D:\qq-video-collector\output\某天\某剧\第01集…），整串铺出来
+   会把组头挤成一锅粥，所以超长时只做**中段省略**：盘符 + 最后两级目录留着 ——
+   用户认夹靠的就是最后两级，前面几级只是根的差别。完整路径放 title，悬停可看全。 */
+function vsrcShort(txt){
+  const s = String(txt||'');
+  if(s.length <= 42) return s;                 // 短路径原样给，不做无谓改写
+  const m = s.match(/^(.*?)([A-Za-z]:[\\/])([^；;]+)$/);
+  if(!m) return s;                             // 「跨 M 个合集夹」这类没有路径，原样给
+  const pre = m[1], drive = m[2], rest = m[3].replace(/[\\/]+$/,'');
+  const seg = rest.split(/[\\/]+/).filter(x=>x);
+  if(seg.length <= 3) return s;                // 两三级还看得清，省略了反而丢信息
+  return pre + drive + '…\\' + seg.slice(-2).join('\\');
+}
+
+function vGroupHtml(g){
+  const sel = S.vsel.has(g.id), open = S.vopen.has(g.id);
+  const ro = !!g.readonly;              // v2.2 S3：合集只读组
+  const sc = g.status_count||{};
+  const parts = g.parts||[];
+  const keeper = parts.find(p=>p.id===g.keeper_id)||null;
+  const tags=[];
+  // 固定最左状态位：灰蓝「只读」永远排在第一个标签前面
+  if(ro) tags.push('<span class="tag ro" title="这些视频来自合集/剧集文件夹，工具不判断哪份是正片">只读</span>');
+  if(g.protected) tags.push('<span class="tag red">受保护 · 不处置</span>');
+  // 计数标签的文字取自组内同状态那一份的 status_text —— 服务端给的词，
+  // 不在前端另立一套（否则组头写"未完整"、份里写"没下完"，用户会以为两回事）
+  if(sc.incomplete) tags.push(`<span class="tag red">${esc(vStatusText(g,'incomplete'))} ${sc.incomplete}</span>`);
+  if(sc.suspect) tags.push(`<span class="tag amber">${esc(vStatusText(g,'suspect'))} ${sc.suspect}</span>`);
+  if(sc.noref) tags.push(`<span class="tag gray">${esc(vStatusText(g,'noref'))} ${sc.noref}</span>`);
+  if(sc.unknown) tags.push(`<span class="tag gray">${esc(vStatusText(g,'unknown'))} ${sc.unknown}</span>`);
+  if(g.overflow) tags.push(`<span class="tag gray">另 ${g.overflow} 份未比对</span>`);
+  if(g.overlap_dir) tags.push('<span class="tag gray">与重复文件夹重叠</span>');
+  if(g.evidence_level==='full') tags.push('<span class="tag green">全部已整份核对</span>');
+  // 否定态必须显式标出来：只给核对过的组挂绿标、没核对就什么都不显示，等于让用户
+  // 把"没核对"当默认，他不会主动去点深度校验 —— 而 S2 恰恰要求先校验才能整夹处置。
+  if(g.deep_verified){
+    tags.push('<span class="tag green">已深度校验</span>');
+  }else if(!g.deep_verified && !g.protected
+           && parts.some(p=>p.evidence_level==='sample')){
+    tags.push('<span class="tag amber" title="组内还有份只核了片段；要更确定的结论就点「深度校验」">未深度校验</span>');
+  }
+  const rec = g.reclaim_unique||0;
+  const title = g.title || (parts[0]?parts[0].name:'（未命名）');
+  let body = '';
+  if(open){
+    const warn = (g.warnings||[]).filter(w=>w.code!=='RO').map(w=>
+      `<div class="hint" style="margin:0 0 7px">${esc(w.text)}</div>`).join('');
+    // 只读组：展开区顶部固定说明（服务端 readonly_reason 是唯一文案来源）
+    const roNote = ro
+      ? `<div class="hint vro" style="margin:0 0 7px">${esc(g.readonly_reason||
+          '这些视频来自合集/剧集文件夹，工具不判断哪份是正片')}；<b>仅供参考，不能一键清理</b>，
+         请手动确认后自行处理。</div>
+         <div style="margin:0 0 9px">
+           <button class="sm" onclick="event.stopPropagation();deepVerify(['${esc(g.id)}'])">深度核对</button>
+           <span class="mini">　只补核这些视频的内容，不会改动任何文件</span></div>`
+      : '';
+    body = `<div class="vbody">${roNote}${warn}
+      <div class="mini" style="margin-bottom:7px">
+        整组 ${parts.length} 份，共 ${esc(g.total_h||hs(g.total_bytes))}；
+        ${ro
+          ? '可回收 <b>—</b>（只读组不提供处置，只管报告与导出）'
+          : `处置后可回收 <b style="color:var(--ok)">${rec?esc(g.reclaim_unique_h):'—'}</b>
+             ${keeper?('；建议保留「'+esc(keeper.name)+'」'):''}`}
+      </div>
+      ${parts.map(p=>vPartHtml(p,g)).join('')}
+      ${vOverflowHtml(g)}
+    </div>`;
+  }
+  // 只读 / 受保护的组：连"勾这一组"的复选框都不出 —— 批量处置的口子一个不留
+  const headBox = (g.protected||ro)
+    ? `<span style="width:15px;flex:none" title="${ro?'只读组：不提供批量处置，只能导出清单':'受保护的组不参与批量处置'}"></span>`
+    : `<input type="checkbox" ${sel?'checked':''} title="勾选这一组"
+         onclick="event.stopPropagation();pickV('${esc(g.id)}',this.checked)">`;
+  return `<div class="vg${g.protected?' protected':''}${g.overlap_dir?' overlap':''}${open?' open':''}"
+      id="vg_${esc(g.id)}">
+    <div class="vgh" onclick="toggleV('${esc(g.id)}')">
+      ${headBox}
+      <div class="vt">
+        <b>${esc(title)}</b>
+        <div class="sub"><span>${parts.length} 份</span>${tags.join('')}</div>
+        ${(ro && g.readonly_source)
+          ? `<div class="vsrc" title="${esc(g.readonly_source)}">${esc(vsrcShort(g.readonly_source))}</div>`
+          : ''}
+      </div>
+      <div class="vr"><b>${rec?esc(g.reclaim_unique_h):'—'}</b><span>可回收</span></div>
+      <span class="chev">▶</span>
+    </div>${body}
+  </div>`;
+}
+
+/* 一份视频的 7 项必备信息（PRD 6.3）：
+   ① 主文件名+体积 ② 完整路径+盘符 ③ 状态+证据 ④ 广告数与占用
+   ⑤ 整组可回收（组头） ⑥ 风险提示（组内 hint） ⑦ "建议保留"只标 keeper */
+function vPartHtml(p, g){
+  const canPick = !!p.selectable;
+  const picked = S.vparts.has(p.id);
+  const adsOpen = S.vads.has(g.id+':'+p.id);
+  const color = p.status_color||'gray';
+  const ev = (p.evidence||[]).map(e=>
+    `<span class="ev">${esc(e.text)}</span>`).join('');
+  const ads = p.ads||[];
+  const subs = p.subtitles||[];
+  let adsBox = `<div class="vev"><span class="mini">没有广告文件</span></div>`;
+  if(ads.length){
+    adsBox = `<div class="vev">
+      <button class="sm" style="padding:1px 6px;font-size:10.5px"
+        onclick="event.stopPropagation();toggleAds('${esc(g.id+':'+p.id)}')">
+        广告 ${p.ads_count} 个 · ${hs(p.ads_bytes)} ${adsOpen?'▾':'▸'}</button>
+    </div>`;
+    if(adsOpen){
+      adsBox += ads.map(a=>`<div class="adrow">
+        <span class="pp" style="flex:1">${esc(a.name)}</span>
+        <span class="why">${esc(a.reason||'广告')}</span>
+        <span>${hs(a.size)}</span>
+        ${canPick?`<input type="checkbox" ${S.vadpick.has(a.path)?'checked':''}
+          onchange="pickAd('${esc(a.path)}','${esc(g.id)}',this.checked)">`:''}
+      </div>`).join('');
+    }
+  }
+  const subRows = subs.map(x=>`<div class="subrow">
+      <span class="lbl">字幕</span><span style="flex:1">${esc(x.name)}</span>
+      <span>${hs(x.size)}</span></div>`).join('');
+  const resRows = (p.residue||[]).map(x=>`<div class="subrow">
+      <span class="lbl">残留</span><span style="flex:1">${esc(x.name)}</span></div>`).join('');
+  const badges = [];
+  if(p.keeper) badges.push('<span class="tag green">建议保留</span>');
+  if(p.also_complete) badges.push('<span class="tag gray" title="这一份内容也完整，但组里还有更大的完整版">同组另有更大完整版</span>');
+  if(p.protected) badges.push('<span class="tag red">受保护</span>');
+  if(p.readonly) badges.push('<span class="tag gray">网络位置只读</span>');
+  // 证据强度：full / prefix / sample / blocked 四档都要让用户看懂现在核到哪一步了。
+  // 但「已完整」那份不显示 prefix 措辞 —— 它是"完整版自己"，写成
+  // 「与完整版逐字节对上」会被读成"它和另一份完整版对上了"，语义错位。
+  let lv = p.evidence_level || 'sample';
+  if(p.status==='complete' && lv!=='blocked') lv = 'full';
+  const lvText = V_LEVEL_TEXT[lv] || lv;
+  const lvCls = lv==='full'?'lv-full':(lv==='prefix'?'lv-prefix':
+                (lv==='blocked'?'lv-blocked':'lv-sample'));
+  return `<div class="vp${picked?' sel':''}${canPick?'':' off'}">
+    <div class="vph">
+      ${canPick?`<input type="checkbox" ${picked?'checked':''}
+        onclick="pickPart('${esc(p.id)}','${esc(g.id)}',this.checked)">`:'<span style="width:15px;flex:none"></span>'}
+      <span class="nm" title="${esc(p.name)}">${esc(p.name)}</span>
+      <span class="sz">${esc(p.size_h)}</span>
+      <span class="tag ${esc(color)}">${esc(p.status_text)}</span>
+      <span class="lv ${lvCls}" title="证据强度：${esc(lvText)}">${esc(lvText)}</span>
+      ${badges.join('')}
+    </div>
+    <div class="vpath"><span class="vchip">${esc(p.drive||'')}</span>
+      <span style="flex:1">${esc(p.dir)}</span>
+      <button class="sm" style="padding:1px 6px;font-size:10.5px"
+        data-reveal="${esc(p.path)}">位置</button></div>
+    <div class="vev">${ev||'<span class="mini">—</span>'}</div>
+    ${adsBox}${subRows}${resRows}
+  </div>`;
+}
+
+function vOverflowHtml(g){
+  const of = g.overflow_parts||[];
+  if(!of.length) return '';
+  return `<div class="mini" style="margin-top:6px">另有 ${of.length} 份超出单组比对上限，未参与核对：
+    ${of.map(p=>esc(p.name)).join('、')}</div>`;
+}
+
+/* ---------- 交互（全部只改前端状态，不动文件） ---------- */
+function toggleV(id){
+  if(S.vopen.has(id)) S.vopen.delete(id); else S.vopen.add(id);
+  render();
+}
+function toggleAds(key){
+  if(S.vads.has(key)) S.vads.delete(key); else S.vads.add(key);
+  render();
+}
+function pickV(id, on){
+  if(on) S.vsel.add(id); else S.vsel.delete(id);
+  if(!on) S.vparts.clear();
+  render();
+}
+/* 勾"份" / 勾"广告" 时自动带上它所属的组：服务端 preview 要求 groups 非空，
+   否则会 400。手动逐条勾选的场景下，用户心里"这一份"和"这一组"是一回事。 */
+function pickPart(pid, gid, on){
+  if(on){ S.vparts.add(pid); if(gid) S.vsel.add(gid); }
+  else S.vparts.delete(pid);
+  render();
+}
+function pickAd(pth, gid, on){
+  if(on){ S.vadpick.add(pth); if(gid) S.vsel.add(gid); }
+  else S.vadpick.delete(pth);
+  render();
+}
+function clearVPick(){
+  S.vsel.clear(); S.vparts.clear(); S.vadpick.clear();
+  render();
+  vtoast('已清空勾选');
+}
+function onVAction(v){
+  S.vaction = v||'export_only';
+  S.vparts.clear(); S.vadpick.clear();
+  render();
+}
+
+/* 预设：只勾选，绝不执行（PRD 6.4 / P0-2） */
+function presetIncomplete(){
+  S.vparts.clear(); S.vsel.clear();
+  let n=0;
+  vList().forEach(g=>{
+    if(!vFilterFn(g) || g.protected) return;
+    if(g.readonly) return;              // v2.2 S3：只读组一份都不许被预设选中
+    const act=(g.actions||{}).clean_incomplete||{};
+    if(!act.enabled) return;              // 服务端说这组不能删，就不勾
+    (g.parts||[]).forEach(p=>{
+      if(p.status!=='incomplete' || !p.selectable) return;
+      S.vparts.add(p.id); S.vsel.add(g.id); n++;
+    });
+  });
+  S.vaction='clean_incomplete';
+  if($('vaction')) $('vaction').value='clean_incomplete';
+  render();
+  vtoast(n?('已勾选 '+n+' 份未完整 —— 还没执行，请先点「干跑预览」')
+          :'没有可安全勾选的未完整份（疑似/受保护不会被预设选中）');
+}
+function presetAds(){
+  S.vadpick.clear(); S.vsel.clear();
+  let n=0;
+  vList().forEach(g=>{
+    if(!vFilterFn(g) || g.protected) return;
+    if(g.readonly) return;              // v2.2 S3：只读组不进任何预设
+    const act=(g.actions||{}).clean_ads||{};
+    if(!act.enabled) return;
+    let hit=0;
+    (g.parts||[]).forEach(p=>{
+      (p.ads||[]).forEach(a=>{ S.vadpick.add(a.path); n++; hit++; });
+    });
+    if(hit) S.vsel.add(g.id);
+  });
+  S.vaction='clean_ads';
+  if($('vaction')) $('vaction').value='clean_ads';
+  render();
+  vtoast(n?('已勾选 '+n+' 个广告文件 —— 主视频一份都不会动，请先点「干跑预览」')
+          :'没有可清理的广告文件');
+}
+
+/* ---------- 预览 → 执行（两段式，token 一次性） ---------- */
+function vErr(msg, hint){
+  openModal('没能继续',
+    `<div class="hint" style="margin-bottom:8px">${esc(msg||'操作失败')}</div>
+     ${hint?`<div class="sub">${esc(hint)}</div>`:''}`,
+    `<button onclick="closeMask()">关闭</button>
+     <button class="pri" onclick="location.reload()">刷新页面</button>`);
+}
+
+async function videoPreview(thenExec){
+  const ids=[...S.vsel];
+  if(!ids.length){ vtoast('先勾选要处理的视频组'); return; }
+  if(S.vbusy) return;
+  /* 动作级前置检查必须在**发请求之前**做。
+     服务端对这些情况返回 400 且不签发 token，紧接着的 execute 会拿到
+     403「预览凭证无效」—— 如果前端不先拦，用户看到的会是一句莫名其妙的
+     "凭证过期"，而不是"这个动作现在为什么不能用"。
+     判定只用服务端给的 actions[].enabled / reason，前端不另写规则。 */
+  const blocked = ids.map(id=>vGroup(id)).filter(Boolean)
+    .map(g=>({g, st:((g.actions||{})[S.vaction])||{}}))
+    .filter(x=>x.st.enabled === false);
+  if(blocked.length){
+    const r0 = blocked[0].st.reason || '当前不满足处置条件';
+    const needVerify = /深度校验|片段核对/.test(r0);
+    vErr(`动作「${V_ACTION_TEXT[S.vaction]||S.vaction}」当前不可用`,
+         `${blocked.length} 个组不满足前置条件。${r0}`
+         + (needVerify ? '（先点「深度校验」，核对通过再回来处置）' : '')
+         + (/[!！]{2,}/.test(r0) ? '' : ''));
+    return;
+  }
+  const body={groups:ids, action:S.vaction};
+  if(S.vaction==='clean_incomplete' && S.vparts.size) body.selections=[...S.vparts];
+  if(S.vaction==='clean_ads' && S.vadpick.size) body.ad_selections=[...S.vadpick];
+  S.vbusy=true;
+  updateDock();                    // 立刻把按钮置灰，避免连点两次预览
+  try{
+    const resp = await fetch('/api/video/preview',{method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    const r = await resp.json();
+    if(!resp.ok || !r.ok){
+      // 「视频组已失效」这类必须给可操作提示，不能只弹一句报错
+      const stale = /失效|刷新/.test(r.error||'');
+      vErr(r.error||'预览失败',
+           stale?('扫描结果变了（比如刚做过深度校验），组号会重排。'
+                  +'点「刷新页面」后重新勾选即可。'):'');
+      return;
+    }
+    S.vplan = r;
+    showVideoPlan(r, thenExec);
+  }catch(e){
+    vErr('预览请求失败：'+e.message, '看一下左侧日志，确认服务还在运行。');
+  }finally{ S.vbusy=false; }
+}
+
+function showVideoPlan(r, thenExec){
+  const chk = (r.checks_detail||[]).map(c=>
+    `<div class="chk ${c.ok?'ok':'bad'}"><span class="ic">${c.ok?'✓':'✕'}</span>
+      <span class="tx">${esc(c.text)}</span></div>`).join('');
+  const byGroup = {};
+  (r.items||[]).forEach(it=>{ (byGroup[it.group_id]=byGroup[it.group_id]||[]).push(it); });
+  let rows='';
+  Object.keys(byGroup).forEach(gid=>{
+    const g = vGroup(gid)||{id:gid,parts:[]};
+    const keeper = (g.parts||[]).find(p=>p.id===g.keeper_id);
+    rows += `<div class="mrow" style="border-bottom:0;padding-top:9px">
+      <b style="flex:none">${esc(g.title||gid)}</b>
+      <span class="mp">${keeper?('建议保留：'+esc(keeper.name)+'（'+esc(keeper.size_h)+'）')
+        :'保留：按内容完整度自动判定'}</span></div>`;
+    byGroup[gid].forEach(it=>{
+      rows += `<div class="mrow" style="padding-left:14px">
+        <span class="tag ${it.kind==='dir'?'amber':'gray'}" style="flex:none">${it.kind==='dir'?'文件夹':'文件'}</span>
+        <span class="mp">${esc(it.path)}<br><span class="mini">${esc(it.reason||'')}</span></span>
+        <span style="flex:none;color:var(--muted2);font-size:11px">${esc(it.size_h)}</span>
+      </div>`;
+    });
+  });
+  const sk = (r.skipped||[]).map(s=>`<div class="mrow">
+      <span class="tag amber" style="flex:none">跳过</span>
+      <span class="mp">${esc(s.path)}<br><span class="mini">${esc(s.reason||'')}</span></span>
+    </div>`).join('');
+  const actName = {clean_incomplete:'动作 A：清理未完整',
+                   clean_ads:'动作 B：只清理广告',
+                   clean_folder:'动作 C：清理整个文件夹',
+                   export_only:'动作 D：仅导出清单'}[r.action]||r.action;
+  const body = `
+    <div class="mini" style="margin-bottom:8px">${esc(actName)} · ${r.groups} 组 ·
+      将处置 ${r.units} 个单元 · ${esc(r.bytes_h)}（预估，尚未动任何文件）</div>
+    ${chk}
+    <div style="margin:10px 0 4px;font-weight:700">逐单元清单</div>
+    ${rows||'<div class="sub">这个动作在当前判定下没有任何可处置单元</div>'}
+    ${sk?`<div style="margin:10px 0 4px;font-weight:700">被跳过</div>${sk}`:''}`;
+  const footer = thenExec
+    ? `<button onclick="closeMask()">取消</button>
+       <button class="pri" id="mconfirm" onclick="videoExec()"
+         ${r.units?'':'disabled title="没有可执行单元"'}>确认执行（移入回收站）</button>`
+    : `<button onclick="closeMask()">关闭</button>
+       <button class="pri" onclick="closeMask();videoPreview(true)">去执行</button>`;
+  openModal(thenExec?'执行前确认（请再核对一遍清单）':'干跑预览（未改动任何文件）',
+            body, footer);
+}
+
+async function videoExec(){
+  const p = S.vplan;
+  if(!p || !p.token){ vErr('预览凭证已失效，请重新干跑预览'); return; }
+  const btn = $('mconfirm');
+  if(btn){ btn.disabled=true; btn.innerHTML='执行中…'; }
+  try{
+    const resp = await fetch('/api/video/execute',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({plan_id:p.plan_id, token:p.token, dry_run:false})});
+    const r = await resp.json();
+    if(!resp.ok || !r.ok){
+      const stale = /失效|过期|用过|不匹配/.test(r.error||'');
+      vErr(r.error||'执行失败',
+           stale?('预览凭证是一次性的、只有 10 分钟有效。'
+                  +'重新干跑预览，再点执行即可。'):'');
+      return;
+    }
+    S.vplan = null;
+    showVideoResult(r, false);
+    await loadAll();
+  }catch(e){
+    vErr('执行请求失败：'+e.message);
+  }
+}
+
+function showVideoResult(r, dry){
+  const rs=r.results||[];
+  let ok=0, bytes=0, rows='';
+  const blocked=(r.blocked||[]).length, err=(r.failed||[]).length;
+  rs.forEach(g=>{
+    (g.actions||[]).forEach(a=>{ if(a.result==='ok'||a.result==='dry') ok++; });
+    bytes += g.reclaimed||0;
+    rows += `<div class="mrow"><b style="flex:none">${esc(g.title||g.group_id)}</b>
+      <span class="mp">保留：${esc(g.keeper||'按内容自动判定')}</span>
+      <span style="flex:none;color:var(--muted2);font-size:11px">${hs(g.reclaimed||0)}</span></div>`;
+    (g.actions||[]).forEach(a=>{
+      const cls = a.result==='ok'?'green':(a.result==='dry'?'gray':
+                  (a.result==='blocked'?'amber':'red'));
+      rows += `<div class="mrow" style="padding-left:14px">
+        <span class="tag ${cls}" style="flex:none">${esc(a.result)}</span>
+        <span class="mp">${esc(a.src)}</span>
+        <span style="flex:none;color:var(--muted2);font-size:11px">${a.size?hs(a.size):''}</span></div>`;
+      if(a.detail && a.result!=='ok' && a.result!=='dry')
+        rows += `<div class="mrow"><span style="color:var(--danger);font-size:11px;
+          padding-left:18px">↳ ${esc(a.detail)}</span></div>`;
+    });
+  });
+  const inv = r.invariant||{};
+  openModal(dry?'预览结果':'已执行',
+    `<div style="display:flex;gap:18px;margin-bottom:12px">
+       <div class="stat"><b>${ok}</b><span>${dry?'将处置':'已移入回收站'}</span></div>
+       <div class="stat"><b>${hs(bytes)}</b><span>${dry?'可回收':'已回收'}</span></div>
+       <div class="stat"><b>${inv.checked||0}</b><span>保留复查</span></div>
+       ${blocked?`<div class="stat"><b style="color:var(--warn)">${blocked}</b><span>被安全规则拦截</span></div>`:''}
+       ${err?`<div class="stat"><b style="color:var(--danger)">${err}</b><span>失败</span></div>`:''}
+     </div>
+     ${inv.violated?`<div class="hint" style="margin-bottom:8px">有组差点被删空，已立即停止该组后续处置并记入日志，请检查。</div>`:''}
+     ${rows||'<div class="sub">没有需要处理的单元</div>'}
+     ${dry?'':'<div class="mini" style="margin-top:8px">删除的内容都在 Windows 回收站里，可随时还原。</div>'}`,
+    `<button class="pri" onclick="closeMask()">知道了</button>`);
+}
+
+/* ---------- 深度校验（同步长任务：故意不设短超时） ---------- */
+/* idsArg：只读组上用「深度核对」按钮单组触发；不传就校验当前勾选的组。 */
+async function deepVerify(idsArg){
+  const ids = (Array.isArray(idsArg) && idsArg.length) ? idsArg.slice() : [...S.vsel];
+  if(!ids.length){ vtoast('先勾选要校验的视频组'); return; }
+  const btn=$('btnverify'), old=btn.textContent;
+  btn.disabled=true; btn.textContent='校验中…';
+  try{
+    const resp = await fetch('/api/video/deep_verify',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({groups:ids, full_hash:false})});
+    const r = await resp.json();
+    if(!resp.ok || !r.ok){ vErr(r.error||'深度校验失败'); return; }
+    const moved=(r.groups||[]).reduce((n,x)=>n+((x.moved||[]).length),0);
+    const up=(r.groups||[]).reduce((n,x)=>n+((x.changed||[]).length),0);
+    const bytes=(r.groups||[]).reduce((n,x)=>n+(x.bytes_read||0),0);
+    await loadAll();
+    openModal('深度校验完成',
+      `<div style="display:flex;gap:18px;margin-bottom:10px">
+         <div class="stat"><b>${(r.groups||[]).length}</b><span>已核对组数</span></div>
+         <div class="stat"><b>${up}</b><span>份结论有更新</span></div>
+         <div class="stat"><b>${moved}</b><span>份移出本组</span></div>
+         <div class="stat"><b>${hs(bytes)}</b><span>这次读盘</span></div>
+       </div>
+       <div class="sub">结论有更新的份已按新证据重新判定：原来只有部分证据的会升级成
+       「未完整：逐字节一致的前缀」，内容其实不一致的会被移出本组、单独成组。
+       一个文件都没有改动。列表已刷新，勾选已清空。</div>`,
+      `<button class="pri" onclick="closeMask()">知道了</button>`);
+  }catch(e){
+    vErr('深度校验请求失败：'+e.message,
+         '校验是同步长任务，组多、文件大时会跑上一两分钟，别中途关窗口。');
+  }finally{
+    btn.disabled=false; btn.textContent=old;
+  }
+}
+
+function openModal(title, body, footer){
+  $('mh').textContent = title;
+  $('mb').innerHTML = body;
+  $('mf').innerHTML = footer;
+  $('mask').classList.add('on');
+}
+
+function toggle(i){ $('g'+i).classList.toggle('open'); }
+function toggleD(i){ $('dg'+i).classList.toggle('open'); }
+function pick(i,on){ on?S.sel.add(i):S.sel.delete(i); updateDock(); }
+function pickD(i,on){ on?S.sel.add(i):S.sel.delete(i); updateDock(); }
+
+function curList(){ return S.data[S.tab]||[]; }
+
+function updateDock(){
+  /* 视频 Tab 的勾选是一组 id 的集合，与下面三个 Tab 的下标选择完全无关，
+     必须走单独分支 —— 否则会把视频组当成文件组算可回收体积。 */
+  if(S.tab==='videos'){
+    const ids=[...S.vsel];
+    let bytes=0;
+    ids.forEach(id=>{ const g=vGroup(id); if(g) bytes += (g.reclaim_unique||0); });
+    const nPart=S.vparts.size, nAd=S.vadpick.size;
+    const extra = (nPart?'，逐份勾选 <b>'+nPart+'</b> 份':'')
+                + (nAd?'，逐条勾选 <b>'+nAd+'</b> 个广告':'');
+    // 只勾了"份"没勾"组"时也要能预览 —— 否则用户手动勾完发现按钮是灰的，没有任何提示
+    const any = ids.length || nPart || nAd;
+    /* 键位置灰必须参考服务端 actions[当前动作].enabled，不能只看"有没有勾选"：
+       否则用户点了才发现"这个动作对这组不可用"，白跑一次，而且服务端会给 400。
+       判定依据全部来自服务端（enabled / reason），前端不写任何自己的规则。 */
+    const blocked = ids.map(vGroup).filter(Boolean)
+      .filter(g=>(((g.actions||{})[S.vaction])||{}).enabled === false);
+    const canRun = any && ids.length > 0 && blocked.length === 0;
+    const actName = V_ACTION_TEXT[S.vaction] || S.vaction;
+    const why = blocked.length
+      ? `　<b style="color:var(--warn)">其中 ${blocked.length} 组不支持「${esc(actName)}」：`
+        + `${esc((((blocked[0].actions||{})[S.vaction])||{}).reason || '不满足条件')}</b>`
+      : '';
+    $('selinfo').innerHTML = ids.length
+      ? `已勾选 <b>${ids.length}</b> 组${extra}，预计可回收 <b>${hs(bytes)}</b>${why}`
+      : (any ? `已逐份勾选 <b>${nPart}</b> 份${nAd?'、<b>'+nAd+'</b> 个广告':''}，尚未勾选整组`
+             : '未选择任何视频组');
+    const busy=!!S.vbusy;
+    $('btnvprev').disabled = !canRun || busy;
+    $('btnvexec').disabled = !canRun || busy;
+    $('btnverify').disabled = !ids.length || busy;
+    return;
+  }
+  const n=S.sel.size, d=curList();
+  let bytes=0;
+  S.sel.forEach(i=>{ const g=d[i]; if(g) bytes += (g.reclaim||0); });
+  $('selinfo').innerHTML = n
+    ? `已选 <b>${n}</b> 组，预计可回收 <b>${hs(bytes)}</b>`
+    : '未选择任何组';
+  $('btnprev').disabled = !n; $('btnexec').disabled = !n;
+}
+
+function selAll(on){
+  /* 视频 Tab 的「全选」只作用于当前筛选结果，且永远跳过受保护的组；
+     v2.2 S3：只读组合集组也必须跳过 —— 它连"勾这一组"的复选框都不渲染，
+     全选把 id 塞进 S.vsel 就等于给了一条绕过处置置灰的后门。
+     字幕/疑似/已完整这些份依然不会被预设选中（勾选组≠勾选份）。 */
+  if(S.tab==='videos'){
+    S.vsel.clear(); S.vparts.clear(); S.vadpick.clear();
+    if(on) vList().forEach(g=>{
+      if(!vFilterFn(g)) return;
+      if(g.protected) return;
+      if(g.readonly) return;                // 只读提示组：不参与任何批量处置
+      if(vNoise(g)) return;                 // 只有一份且无可回收，选了也没意义
+      S.vsel.add(g.id);
+    });
+    render();
+    vtoast(on?(S.vsel.size?'已勾选 '+S.vsel.size+' 组，还未执行任何处置'
+                          :'当前筛选下没有可勾选的组'):'已清空勾选');
+    return;
+  }
+  const d = curList();
+  S.sel.clear();
+  if(on) d.forEach((g,i)=>{
+    if(g.danger || g.in_prog) return;                      // 系统位置/程序内不默认选
+    if(S.tab==='progs' &&
+       !(g.identical_sets||[]).some(s=>s.length>=2)) return;  // 不同版本不默认选
+    S.sel.add(i);
+  });
+  render();
+}
+
+/* 视频清单导出的列序与 ARCH §5.5 + v2.2 增列一致
+   （服务端 /api/video/export 用的是同一套列，两边必须同步改） */
+const V_CSV_HEAD = ['组号','主文件名','路径','盘符','完整度','证据',
+                    '体积(字节)','广告数','广告体积(字节)','可回收(字节)',
+                    '组类型','建议动作'];
+
+function exportCsv(){
+  if(S.tab==='videos') return exportVideoCsv();
+  const d = curList(), mode = curMode();
+  const rows = [['类型','大小(字节)','份数','可回收(字节)','路径','说明']];
+  const typeName = {files:'重复文件',dirs:'重复文件夹',progs:'程序安装'}[S.tab];
+  d.forEach((g,i)=>{
+    if(S.sel.size && !S.sel.has(i)) return;
+    if(S.tab==='files'){
+      orderFor(g.files,mode).forEach((f,j)=>{
+        rows.push([typeName,f.size,g.count,g.reclaim,f.path,j===0?'保留':(g.danger?'系统位置':'')]);
+      });
+    }else if(S.tab==='dirs'){
+      orderFor(g.dirs,mode).forEach((x,j)=>{
+        rows.push([typeName,x.size,g.copies,g.reclaim,x.path,
+          j===0?'保留':(g.is_prog?'程序目录':'')]);
+      });
+    }else{
+      g.items.forEach((it,j)=>{
+        rows.push(['程序安装',it.size,g.copies,g.reclaim,it.dir,
+          `${it.product} v${it.version}`]);
+      });
+    }
+  });
+  const csv = '\ufeff' + rows.map(r=>r.map(v=>{
+    const s = String(v??''); return /[",\n]/.test(s)? '"'+s.replace(/"/g,'""')+'"' : s;
+  }).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download = `去重清单_${typeName}.csv`;
+  a.click();
+}
+
+/* 视频组的建议动作：与服务端 _vsuggest 同一套判据 —— 挑第一个"能删且有单元"的动作。
+   v2.2 S3：只读组三个删除动作全禁用，落不到「仅导出清单」就完事，要给出
+   "那我自己该怎么办"的答案。 */
+const V_ACTION_TEXT = {clean_incomplete:'动作 A：清理未完整',
+                       clean_ads:'动作 B：只清理广告',
+                       clean_folder:'动作 C：清理整个文件夹',
+                       export_only:'动作 D：仅导出清单'};
+function vSuggest(g){
+  if(g.readonly) return '手动确认后自行处理';
+  const acts = g.actions||{};
+  for(const a of ['clean_incomplete','clean_ads','clean_folder']){
+    const st = acts[a]||{};
+    if(st.enabled && (+st.units||0)>0) return V_ACTION_TEXT[a];
+  }
+  return V_ACTION_TEXT.export_only;
+}
+/* 份级"可回收"：与服务端 _vpart_reclaim 同口径（只读/keeper/不可勾选的份 = 0），
+   这样 Excel 里对整列求和 ≈ 组级可回收，不会因为组级数字重复写在每行被放大。 */
+function vPartReclaim(g, p){
+  if(g.readonly) return 0;
+  if(p.keeper || !p.selectable) return 0;
+  return +p.occupied || +p.size || 0;
+}
+
+/* 视频清单导出：只导出当前筛选结果（有勾选则只导勾选的组），一个文件都不动。
+   列序与 ARCH §5.5 + v2.2 增列一致，服务端 /api/video/export 用的是同一套列。 */
+function exportVideoCsv(){
+  const all = vList().filter(g=>vFilterFn(g));
+  const rows = [V_CSV_HEAD];
+  all.forEach(g=>{
+    if(S.vsel.size && !S.vsel.has(g.id)) return;
+    const gtype = g.readonly?'只读':'可处置';
+    const parts = (g.parts||[]).concat(g.overflow_parts||[]);
+    if(!parts.length){
+      rows.push([g.id,'','','','','',0,0,0,0,gtype,vSuggest(g)]);
+      return;
+    }
+    parts.forEach(p=>{
+      const ev = (p.evidence||[]).map(e=>e.text||'').join('；');
+      rows.push([g.id, p.name||'', p.path||'', p.drive||'',
+                 p.status_text||'', ev, +p.size||0,
+                 +p.ads_count||0, +p.ads_bytes||0, vPartReclaim(g,p),
+                 gtype, vSuggest(g)]);
+    });
+  });
+  const csv = '\ufeff' + rows.map(r=>r.map(v=>{
+    const s = String(v??''); return /[",\n]/.test(s)? '"'+s.replace(/"/g,'""')+'"' : s;
+  }).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download = `视频归集清单_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  vtoast('已导出 '+(rows.length-1)+' 行清单（只是清单，没有改动文件）');
+}
+
+/* ---------- 处置 ---------- */
+async function preview(){
+  const r = await callExec(true);
+  if(r && r.error && !(r.results||[]).length){ vErr(r.error); return; }
+  showResult(r, true);
+}
+async function execNow(){
+  const n=S.sel.size;
+  if(!n) return;
+  if(!confirm(`将处理 ${n} 组，删除的内容全部移入回收站（可还原）。\n确定继续吗？`)) return;
+  $('btnexec').disabled=true;
+  const r = await callExec(false);
+  showResult(r, false);
+  await loadAll();
+}
+
+async function callExec(dry){
+  /* v2.1：视频组绝不走 /api/execute。服务端已经有 400 兜底，前端这道是第二道拦，
+     防止以后有人给视频 Tab 接了「执行去重」按钮就直接把组 id 当文件下标发出去。
+     判定只看 S.tab：S.sel 与 S.vsel 是两个互不相干的集合，切 Tab 不清 S.vsel，
+     所以这里不能因为"视频 Tab 有勾选"就去拦文件 Tab 的正常执行。 */
+  if(S.tab==='videos'){
+    vtoast('视频归集走独立通道，请用「干跑预览 → 执行」，不会走文件去重那条路');
+    return {ok:false, error:'视频组不能通过 /api/execute 处理'};
+  }
+  const body = {kind:S.tab, indexes:[...S.sel], mode:$('mode').value, dry_run:dry};
+  return await (await fetch('/api/execute',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)})).json();
+}
+
+function showResult(r, dry){
+  const rs = r.results||[];
+  let rows='', ok=0, blocked=0, err=0, bytes=0;
+  rs.forEach(g=>{
+    (g.actions||[]).forEach(a=>{
+      if(a.result==='ok'||a.result==='dry') ok++;
+      else if(a.result==='blocked') blocked++;
+      else if(a.result==='error') err++;
+    });
+    bytes += g.reclaimed||0;
+  });
+  rs.forEach(g=>{
+    (g.actions||[]).forEach(a=>{
+      const cls = a.result==='ok'?'green':(a.result==='dry'?'gray':
+                  a.result==='blocked'?'amber':'red');
+      rows += `<div class="mrow">
+        <span class="tag ${cls}" style="flex:none;height:fit-content">${esc(a.result)}</span>
+        <span class="mp">${esc(a.src)}</span>
+        <span style="flex:none;color:var(--muted2);font-size:11px">${a.size?hs(a.size):''}</span>
+      </div>`;
+      if(a.detail && a.result!=='ok' && a.result!=='dry')
+        rows += `<div class="mrow"><span style="color:var(--danger);font-size:11px;
+          padding-left:4px">↳ ${esc(a.detail)}</span></div>`;
+    });
+  });
+  $('mh').innerHTML = dry?'预览（尚未执行任何操作）':'已执行';
+  $('mb').innerHTML = `
+    <div style="display:flex;gap:18px;margin-bottom:12px">
+      <div class="stat"><b>${ok}</b><span>${dry?'将处理':'已处理'}</span></div>
+      <div class="stat"><b>${hs(bytes)}</b><span>${dry?'可回收':'已回收'}</span></div>
+      ${blocked?`<div class="stat"><b style="color:var(--warn)">${blocked}</b><span>被安全规则拦截</span></div>`:''}
+      ${err?`<div class="stat"><b style="color:var(--danger)">${err}</b><span>失败</span></div>`:''}
+    </div>
+    ${rows||'<div class="sub">没有需要处理的项目</div>'}`;
+  $('mf').innerHTML = dry
+    ? `<button onclick="closeMask()">取消</button>
+       <button class="pri" onclick="closeMask();execNow()">确认执行</button>`
+    : `<button class="pri" onclick="closeMask()">知道了</button>`;
+  $('mask').classList.add('on');
+}
+function closeMask(){ $('mask').classList.remove('on'); }
+
+async function quitApp(){
+  if(S.busy && !confirm('正在扫描中，确定要退出吗？')) return;
+  if(!confirm('退出后程序将关闭，界面无法再访问。\n（去重结果保存在 data\\dedupe.db 里，下次可继续）')) return;
+  try{ await fetch('/api/shutdown',{method:'POST'}); }catch(e){}
+  document.body.innerHTML =
+    '<div style="display:flex;height:100vh;align-items:center;justify-content:center;'+
+    'color:#6b7280;font-size:14px;font-family:system-ui">程序已退出，可以关闭这个页面了</div>';
+}
+
+async function showDir(p){
+  const r = await (await fetch('/api/dirfiles?path='+encodeURIComponent(p))).json();
+  const items=r.items||[];
+  $('mh').textContent = '文件夹内容：'+p;
+  $('mb').innerHTML = `<div class="sub" style="margin-bottom:8px">共 ${items.length} 项
+    ${r.error?'· '+esc(r.error):''}</div>` +
+    items.map(x=>`<div class="mrow"><span class="mp">${x.is_dir?'📁 ':''}${esc(x.name)}</span>
+      <span style="flex:none;color:var(--muted2);font-size:11px">${x.is_dir?'':hs(x.size)}</span></div>`).join('');
+  $('mf').innerHTML='<button class="pri" onclick="closeMask()">关闭</button>';
+  $('mask').classList.add('on');
+}
+
+async function showActions(){
+  const r = await (await fetch('/api/actions')).json();
+  const items=r.items||[];
+  $('mh').textContent='操作记录（审计日志）';
+  $('mb').innerHTML = items.length
+    ? items.map(a=>`<div class="mrow">
+        <span class="tag ${a.result==='ok'?'green':'red'}" style="flex:none">${esc(a.action)}</span>
+        <span class="mp">${esc(a.src_path)}</span>
+        <span style="flex:none;color:var(--muted2);font-size:11px">
+          ${new Date(a.ts*1000).toLocaleString()}</span></div>`).join('')
+    : '<div class="sub">还没有任何处理记录</div>';
+  $('mf').innerHTML=`<button onclick="fetch('/api/clear_actions',{method:'POST'}).then(()=>closeMask())">清空记录</button>
+    <button class="pri" onclick="closeMask()">关闭</button>`;
+  $('mask').classList.add('on');
+}
+
+function reveal(p){
+  fetch('/api/open?path='+encodeURIComponent(p));
+}
+
+/* 路径含反斜杠，内联 onclick 转义极易出错 —— 统一走事件委托 + data 属性 */
+document.addEventListener('click', e=>{
+  const rv = e.target.closest('[data-reveal]');
+  if(rv){ e.stopPropagation(); reveal(rv.dataset.reveal); return; }
+  const dr = e.target.closest('[data-dir]');
+  if(dr){ e.stopPropagation(); showDir(dr.dataset.dir); return; }
+});
+
+boot();
+</script>
+</body>
+</html>

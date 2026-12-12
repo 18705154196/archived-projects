@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>媒体提取器</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --line:#e3e6ea; --text:#1d2330; --mute:#6b7280;
+    --accent:#2f6fed; --ok:#1a9e6a; --warn:#c47a12; --danger:#c7362f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:24px 20px 60px}
+  h1{font-size:20px;font-weight:600;margin:0 0 4px}
+  .sub{color:var(--mute);font-size:13px;margin-bottom:20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+        padding:18px 20px;margin-bottom:14px}
+  .card h2{font-size:14px;font-weight:600;margin:0 0 14px;color:var(--text);
+    display:flex;align-items:center;gap:8px}
+  .drives{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+  .drive{border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+         cursor:pointer;transition:.15s;user-select:none}
+  .drive:hover{border-color:#b9c6e4}
+  .drive.on{border-color:var(--accent);background:#f2f6ff}
+  .drive .dn{font-weight:600;font-size:15px}
+  .drive .di{color:var(--mute);font-size:12px;margin-top:2px}
+  .drive .bar{height:4px;background:#eceff3;border-radius:2px;margin-top:7px;overflow:hidden}
+  .drive .bar i{display:block;height:100%;background:#c3ccdb}
+  .drive.on .bar i{background:var(--accent)}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+  label.f{font-size:13px;color:var(--mute);min-width:72px}
+  input[type=text]{flex:1;min-width:220px;padding:8px 10px;border:1px solid var(--line);
+    border-radius:8px;font-size:13px;font-family:inherit}
+  select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;
+    font-family:inherit;background:#fff}
+  button{padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:#fff;
+    font-size:13px;cursor:pointer;font-family:inherit;transition:.15s}
+  button:hover{border-color:#b9c6e4}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:500}
+  button.primary:hover{background:#255bc7}
+  button.danger{color:var(--danger);border-color:#f0ccc9}
+  button.sm{padding:4px 9px;font-size:12px;border-radius:6px}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .prog{height:8px;background:#eceff3;border-radius:4px;overflow:hidden;margin:14px 0 8px}
+  .prog i{display:block;height:100%;background:var(--accent);width:0;transition:width .3s}
+  .tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+  .tier{background:#f8f9fb;border-radius:10px;padding:10px 12px;text-align:center}
+  .tier b{display:block;font-size:20px;font-weight:600}
+  .tier span{font-size:12px;color:var(--mute)}
+  .tier.a b{color:var(--danger)} .tier.e b{color:var(--warn)}
+  .tier.s b{color:#5c6b82} .tier.n b{color:var(--mute)}
+  .meta{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-top:10px}
+  pre#log{background:#11161f;color:#b9c9dd;font:12px/1.65 Consolas,monospace;
+    padding:12px;border-radius:10px;height:190px;overflow:auto;margin:0;white-space:pre-wrap}
+  .hint{font-size:12px;color:var(--mute);margin-top:10px;line-height:1.7}
+  .pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;
+    background:#eef2f8;color:#44506b}
+  .pill.red{background:#fdeeed;color:#b3352d}
+  .pill.amber{background:#fdf4e6;color:#a06410}
+  .pill.gray{background:#eef1f5;color:#5c6b82}
+  .warnbox{background:#fff8ec;border:1px solid #f3dfb8;color:#7a5310;
+    padding:10px 12px;border-radius:9px;font-size:12.5px;line-height:1.7;margin-top:10px}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .seg button{border:0;border-radius:0;padding:7px 14px;background:#fff}
+  .seg button.on{background:var(--accent);color:#fff}
+  /* 多选版分段按钮：没勾上的用浅灰底，一眼能看出这档不搬 */
+  .seg.multi button{color:#8a93a5;background:#fbfcfd;user-select:none}
+  .seg.multi button+button{border-left:1px solid var(--line)}
+  .seg.multi button.on{background:var(--accent);color:#fff}
+  .seg.multi button.on::before{content:"✓ ";font-size:11px;opacity:.9}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:12px;margin-top:14px}
+  .item{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fafbfc;
+        display:flex;flex-direction:column}
+  .thumb{position:relative;aspect-ratio:1/1;background:#eef0f4;display:flex;
+         align-items:center;justify-content:center;overflow:hidden;cursor:zoom-in}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .thumb.blur img{filter:blur(14px);transform:scale(1.08)}
+  .thumb .sz{position:absolute;right:5px;bottom:5px;background:#0009;color:#fff;
+    font-size:10px;padding:1px 5px;border-radius:5px}
+  .thumb .kd{position:absolute;left:5px;top:5px;background:#0009;color:#fff;
+    font-size:10px;padding:1px 5px;border-radius:5px}
+  .cap{padding:6px 8px 2px;font-size:11.5px;color:#3c4657;word-break:break-all;
+       line-height:1.45;max-height:44px;overflow:hidden}
+  .acts{display:flex;gap:4px;padding:6px 8px 8px;flex-wrap:wrap}
+  .empty{text-align:center;color:var(--mute);padding:40px 0;font-size:13px}
+  #modal{position:fixed;inset:0;background:#0b0f16ee;display:none;align-items:center;
+    justify-content:center;z-index:99;padding:24px}
+  #modal.on{display:flex}
+  #modal img{max-width:92vw;max-height:82vh;border-radius:8px;box-shadow:0 10px 40px #0008}
+  #modal .bar2{position:fixed;bottom:18px;left:0;right:0;text-align:center;color:#cfd8e6;
+    font-size:12.5px;display:flex;gap:14px;justify-content:center;align-items:center;
+    flex-wrap:wrap;padding:0 20px}
+  #modal .bar2 button{background:#1c2432;border-color:#33415a;color:#cfd8e6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>媒体提取器</h1>
+  <div class="sub">本地离线判定，只读取文件、只写本机指定目录，不联网、不上传任何内容。</div>
+
+  <div class="card">
+    <h2>1. 选择扫描范围</h2>
+    <div class="drives" id="drives"></div>
+    <div class="row">
+      <label class="f">附加目录</label>
+      <input type="text" id="extra" placeholder="可选，例如 D:\xwechat_files（多个用分号隔开）">
+    </div>
+    <div class="row">
+      <button onclick="pickAll()">全选所有盘</button>
+      <button onclick="pickNone()">清空</button>
+      <span class="hint" id="selHint">未选择</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. 输出与方式</h2>
+    <div class="row">
+      <label class="f">输出目录</label>
+      <input type="text" id="out" value="">
+    </div>
+    <div class="row">
+      <label class="f">搬运方式</label>
+      <select id="mode">
+        <option value="link">硬链接（同盘零占用，跨盘自动改为复制）</option>
+        <option value="copy">复制实体文件</option>
+        <option value="move">直接剪切（校验通过后删除源文件）</option>
+      </select>
+      <label style="font-size:13px;color:#6b7280">
+        <input type="checkbox" id="noextract" checked> 只判定不搬运（先看数量）
+      </label>
+      <label class="f" style="min-width:auto">并行</label>
+      <select id="workers">
+        <option value="1">1 路（最省内存）</option>
+        <option value="2" selected>2 路（推荐）</option>
+        <option value="3">3 路（内存要 8G 以上空闲）</option>
+      </select>
+    </div>
+    <div class="warnbox">
+      硬链接只能在同一块盘上生效：源文件和输出目录在同一盘时几乎瞬间完成、不额外占空间；
+      跨盘时会自动退化为复制，会真实占用输出盘空间。想省空间就把输出目录设到源盘上。
+    </div>
+    <div class="row" style="margin-top:16px">
+      <button class="primary" id="btnStart" onclick="start()">开始判定</button>
+      <button onclick="stop()" id="btnStop" disabled>停止</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. 进度</h2>
+    <div class="prog"><i id="bar"></i></div>
+    <div class="meta">
+      <span id="mDone">0 / 0</span>
+      <span id="mSpeed">0 个/秒</span>
+      <span id="mPhase">空闲</span>
+      <span id="mErr">错误 0</span>
+      <span id="mCur" style="max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+    </div>
+    <div class="tiers">
+      <div class="tier a"><b id="cAdult">0</b><span>成人向</span></div>
+      <div class="tier e"><b id="cEdge">0</b><span>擦边</span></div>
+      <div class="tier s"><b id="cSus">0</b><span>疑似</span></div>
+      <div class="tier n"><b id="cNone">0</b><span>未命中</span></div>
+    </div>
+    <div class="meta" style="margin-top:14px">
+      <span>累计判定：<b id="dbTotal">0</b> 个文件</span>
+      <span id="dbHit"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>4. 审阅命中内容 <span class="pill" id="revTotal">0</span></h2>
+    <div class="row" style="margin-top:0">
+      <div class="seg" id="segTier">
+        <button data-tier="" class="on">全部</button>
+        <button data-tier="adult">成人向</button>
+        <button data-tier="edge">擦边</button>
+        <button data-tier="suspect">疑似</button>
+      </div>
+      <select id="revOrder" onchange="reloadHits(true)">
+        <option value="score">按置信度排</option>
+        <option value="size">按体积排</option>
+        <option value="path">按路径排</option>
+      </select>
+      <button onclick="exportCsv()">导出 CSV 清单</button>
+      <label style="font-size:13px;color:#6b7280">
+        <input type="checkbox" id="blur" checked onchange="applyBlur()"> 缩略图打码
+      </label>
+    </div>
+    <div class="hint" style="margin-top:8px">
+      点缩略图看大图。判错了直接点下面的按钮改判：改判记录会保留，重新按规则分档时不会被覆盖。
+    </div>
+    <div class="grid" id="grid"></div>
+    <div class="row" style="justify-content:center">
+      <button onclick="page(-1)" id="btnPrev">上一页</button>
+      <span class="hint" id="revPage" style="margin:0">-</span>
+      <button onclick="page(1)" id="btnNext">下一页</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>5. 把命中的内容搬出来</h2>
+    <div class="hint" style="margin-top:0">
+      判定完成后，用这里把命中项搬运到目标目录。「剪切」会在确认目标文件大小一致后才删除源文件，
+      适合最终把这批内容从本机剥离出去。
+    </div>
+    <div class="row">
+      <label class="f">搬哪些档</label>
+      <div class="seg multi" id="segExTier">
+        <button type="button" data-etier="adult" class="on" onclick="toggleETier(this)">成人向</button>
+        <button type="button" data-etier="edge" class="on" onclick="toggleETier(this)">擦边</button>
+        <button type="button" data-etier="suspect" class="on" onclick="toggleETier(this)">疑似</button>
+      </div>
+      <button type="button" class="sm" onclick="onlyAdult()">只搬成人向</button>
+      <button type="button" class="sm" onclick="allTiers()">三档全选</button>
+      <span class="hint" id="etierHint" style="margin:0"></span>
+    </div>
+    <div class="hint" style="margin-top:6px">
+      默认三档全搬。点档位名字可以取消/恢复；「只搬成人向」会把擦边和疑似一并取消。
+      只搬成人向不影响判定结果，库里三档数据都还在，之后随时可以再搬其它档。
+    </div>
+    <div class="row">
+      <label class="f">目标目录</label>
+      <input type="text" id="out2" placeholder="例如 F:\待转移">
+      <label class="f">方式</label>
+      <select id="mode2">
+        <option value="copy">复制</option>
+        <option value="move">剪切（校验后删源）</option>
+        <option value="link">硬链接</option>
+      </select>
+      <button onclick="doExtract()" id="btnEx">开始搬运</button>
+    </div>
+    <div class="row">
+      <label style="font-size:13px;color:#6b7280">
+        <input type="checkbox" id="dedupe" checked> 相同内容只保留一份（剪切时多余副本直接删源）
+      </label>
+      <button class="sm" onclick="loadPlan()">算一下要搬多少</button>
+    </div>
+    <div class="hint" id="planOut" style="margin-top:6px"></div>
+    <div class="warnbox">
+      同一部片子常在多个文件夹各放一份。勾上后先按「大小 → 头尾采样 → 全量 SHA256」认亲，
+      重复副本只留一份：复制模式下多余的源文件原样不动，剪切模式下多余副本会被删掉（内容完全一致，不会丢东西）。
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>运行日志</h2>
+    <pre id="log">等待开始…</pre>
+  </div>
+</div>
+
+<div id="modal" onclick="closeModal(event)">
+  <img id="bigimg" alt="">
+  <div class="bar2">
+    <span id="mpath"></span>
+    <button class="sm" onclick="mark(current, 'adult')">标为成人向</button>
+    <button class="sm" onclick="mark(current, 'edge')">标为擦边</button>
+    <button class="sm" onclick="mark(current, 'none')">不是，排除</button>
+    <button class="sm" onclick="closeModal()">关闭</button>
+  </div>
+</div>
+
+<script>
+const TOKEN = new URLSearchParams(location.search).get('t') || '';
+const Q = p => p + (p.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(TOKEN);
+const api = p => Q('/api/' + p);
+const TQ = (p) => Q('/api/' + p);
+let DRIVES = [];
+let SEL = new Set();
+let RMODE = 'move';
+let TIER = '';
+let OFFSET = 0;
+const PAGE = 60;
+let TOTAL = 0;
+let current = null;
+
+function fmtGB(v){ return (v||0).toFixed(1) + ' GB'; }
+function fmtMB(b){ return b >= 1024*1024*1024 ? (b/(1024*1024*1024)).toFixed(2)+' GB' : (b/1048576).toFixed(1)+' MB'; }
+
+async function loadConfig(){
+  const r = await fetch(api('state')).then(x=>x.json());
+  DRIVES = r.drives || [];
+  if (!document.getElementById('out').value) document.getElementById('out').value = r.out_default;
+  renderDrives();
+  applyState(r);
+  reloadHits(true);
+}
+
+function renderDrives(){
+  const box = document.getElementById('drives');
+  box.innerHTML = '';
+  DRIVES.forEach(d=>{
+    const used = d.total_gb - d.free_gb;
+    const pct = d.total_gb ? Math.round(used/d.total_gb*100) : 0;
+    const el = document.createElement('div');
+    el.className = 'drive' + (SEL.has(d.root) ? ' on' : '');
+    el.innerHTML = `<div class="dn">${d.drive}: 盘</div>
+      <div class="di">空闲 ${fmtGB(d.free_gb)} / 共 ${fmtGB(d.total_gb)}</div>
+      <div class="bar"><i style="width:${pct}%"></i></div>`;
+    el.onclick = ()=>{
+      if (SEL.has(d.root)) SEL.delete(d.root); else SEL.add(d.root);
+      renderDrives(); hint();
+    };
+    box.appendChild(el);
+  });
+  hint();
+}
+
+function hint(){
+  const n = SEL.size;
+  document.getElementById('selHint').textContent =
+    n ? `已选 ${n} 个盘` + (n >= 4 ? '（全盘扫描可能耗时很久）' : '') : '未选择';
+}
+function pickAll(){ DRIVES.forEach(d=>SEL.add(d.root)); renderDrives(); }
+function pickNone(){ SEL.clear(); renderDrives(); }
+
+async function start(){
+  const roots = [...SEL];
+  const extra = document.getElementById('extra').value.trim();
+  if (extra) extra.split(';').map(s=>s.trim()).filter(Boolean).forEach(s=>roots.push(s));
+  if (!roots.length) { alert('请先选择一个盘或填一个目录'); return; }
+  const body = {
+    roots,
+    out: document.getElementById('out').value.trim(),
+    mode: document.getElementById('mode').value,
+    no_extract: document.getElementById('noextract').checked,
+    workers: parseInt(document.getElementById('workers').value, 10)
+  };
+  const r = await post('start', body);
+  if (!r.ok) { alert(r.msg || '启动失败'); return; }
+  document.getElementById('btnStart').disabled = true;
+  document.getElementById('btnStop').disabled = false;
+}
+
+async function stop(){ await post('stop', {}); }
+
+// ---- 搬运档位选择（默认三档全选）
+const ALL_TIERS = ['adult', 'edge', 'suspect'];
+const TIER_NAME = {adult:'成人向', edge:'擦边', suspect:'疑似'};
+
+function selectedTiers(){
+  return [...document.querySelectorAll('#segExTier button.on')]
+    .map(b => b.dataset.etier)
+    .filter(t => ALL_TIERS.includes(t));
+}
+
+function etierHint(){
+  const t = selectedTiers();
+  const el = document.getElementById('etierHint');
+  if (!t.length){
+    el.innerHTML = '<b style="color:#c7362f">一个档都没选</b>';
+    return;
+  }
+  el.textContent = '本次只搬：' + t.map(k=>TIER_NAME[k]).join(' + ')
+    + (t.length === ALL_TIERS.length ? '（全搬）' : '');
+}
+
+function toggleETier(btn){
+  btn.classList.toggle('on');
+  etierHint();
+}
+
+function onlyAdult(){
+  document.querySelectorAll('#segExTier button').forEach(b=>{
+    b.classList.toggle('on', b.dataset.etier === 'adult');
+  });
+  etierHint();
+}
+
+function allTiers(){
+  document.querySelectorAll('#segExTier button').forEach(b=>b.classList.add('on'));
+  etierHint();
+}
+
+async function loadPlan(){
+  const out = document.getElementById('out2').value.trim();
+  const el = document.getElementById('planOut');
+  const tiers = selectedTiers();
+  if (!tiers.length){ el.innerHTML = '<b style="color:#c7362f">至少选一个档位</b>'; return; }
+  el.textContent = '正在统计…';
+  let d;
+  try {
+    d = await fetch(TQ('plan?out=' + encodeURIComponent(out) +
+                       '&tiers=' + encodeURIComponent(tiers.join(',')))).then(x=>x.json());
+  } catch(e) { el.textContent = '统计失败：' + e; return; }
+  const bt = d.by_tier || {};
+  // 只展示这次真正要搬的档位，避免「擦边 0 个」被误读成库里没有
+  const keys = ALL_TIERS.filter(k => Object.prototype.hasOwnProperty.call(bt, k));
+  const part = (keys.length ? keys : ALL_TIERS).map(k=>{
+    const v = bt[k] || {n:0, bytes:0};
+    return `${TIER_NAME[k]} ${v.n.toLocaleString()} 个 (${fmtMB(v.bytes)})`;
+  }).join('　·　');
+  let msg = `待搬运 ${d.pending.toLocaleString()} 个，合计 ${fmtMB(d.need_bytes)}<br>${part}`;
+  if (d.target_free !== null && d.target_free !== undefined){
+    msg += `<br>目标盘剩余 ${fmtMB(d.target_free)}：` +
+      (d.enough ? '<b style="color:#1a9e6a">空间够</b>'
+                : '<b style="color:#c7362f">空间不够，换个盘或改用硬链接</b>');
+  } else if (out) {
+    msg += '<br>（目标盘不在本机盘符里，无法预判空间）';
+  }
+  msg += '<br>注：勾了「相同内容只保留一份」时实际占用会更少。';
+  el.innerHTML = msg;
+}
+
+async function doExtract(){
+  const out = document.getElementById('out2').value.trim();
+  if (!out) { alert('请填目标目录'); return; }
+  const tiers = selectedTiers();
+  if (!tiers.length) { alert('至少选一个档位'); return; }
+  const m = document.getElementById('mode2').value;
+  const scope = tiers.map(k=>TIER_NAME[k]).join(' + ');
+  if (m === 'move' && !confirm(`剪切会在校验通过后删除源文件（本次只处理：${scope}），确定继续？`)) return;
+  document.getElementById('btnEx').disabled = true;
+  const r = await post('extract', {out, mode: m, tiers,
+    dedupe: document.getElementById('dedupe').checked});
+  document.getElementById('btnEx').disabled = false;
+  if (!r.ok) alert(r.msg || '失败');
+  else alert(`已开始搬运 ${r.count} 个文件（${scope}），看日志了解进度`);
+}
+
+async function post(p, body){
+  return fetch(api(p), {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(body)}).then(x=>x.json()).catch(e=>({ok:false,msg:String(e)}));
+}
+
+function applyState(r){
+  const st = r.run || {};
+  document.getElementById('cAdult').textContent = (st.tiers||{}).adult || 0;
+  document.getElementById('cEdge').textContent = (st.tiers||{}).edge || 0;
+  document.getElementById('cSus').textContent = (st.tiers||{}).suspect || 0;
+  document.getElementById('cNone').textContent = (st.tiers||{}).none || 0;
+  document.getElementById('mDone').textContent = (st.done||0) + ' / ' + (st.total||0);
+  document.getElementById('mSpeed').textContent = (st.speed||0) + ' 个/秒';
+  document.getElementById('mErr').textContent = '错误 ' + (st.errors||0);
+  document.getElementById('mCur').textContent = st.current || '';
+  const ph = {idle:'空闲', scanning:'扫描中', judging:'判定中', done:'已完成',
+              stopped:'已停止', error:'出错'}[st.phase] || st.phase;
+  document.getElementById('mPhase').textContent = ph;
+  const pct = st.total ? Math.min(100, st.done/st.total*100) : 0;
+  document.getElementById('bar').style.width = pct.toFixed(1) + '%';
+  document.getElementById('btnStart').disabled = !!st.running;
+  document.getElementById('btnStop').disabled = !st.running;
+
+  document.getElementById('dbTotal').textContent = (r.db_total||0).toLocaleString();
+  const db = r.db || {};
+  let hit = 0;
+  ['adult','edge','suspect'].forEach(k => hit += (db[k]||{}).n || 0);
+  document.getElementById('dbHit').textContent = '历史命中 ' + hit.toLocaleString() + ' 个';
+
+  const logs = r.logs || [];
+  const el = document.getElementById('log');
+  const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+  el.textContent = logs.length ? logs.join('\n') : '等待开始…';
+  if (atBottom) el.scrollTop = el.scrollHeight;
+}
+
+// ---- 审阅
+document.getElementById('segTier').addEventListener('click', e=>{
+  const b = e.target.closest('button'); if (!b) return;
+  [...e.currentTarget.children].forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  TIER = b.dataset.tier;
+  reloadHits(true);
+});
+
+function applyBlur(){
+  const on = document.getElementById('blur').checked;
+  document.querySelectorAll('.thumb').forEach(t=>t.classList.toggle('blur', on));
+}
+
+async function reloadHits(reset){
+  if (reset) OFFSET = 0;
+  const order = document.getElementById('revOrder').value;
+  const url = TQ('hits?tier=' + encodeURIComponent(TIER) + '&offset=' + OFFSET +
+                 '&limit=' + PAGE + '&order=' + order);
+  let d;
+  try { d = await fetch(url).then(x=>x.json()); } catch(e) { return; }
+  TOTAL = d.total || 0;
+  document.getElementById('revTotal').textContent = TOTAL.toLocaleString() + ' 个';
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  if (!d.items || !d.items.length){
+    grid.innerHTML = '<div class="empty">没有命中项。先跑一次判定，或者换个档位看看。</div>';
+  }
+  (d.items||[]).forEach(it=>{
+    const el = document.createElement('div');
+    el.className = 'item';
+    const p = encodeURIComponent(it.path);
+    const src = Q('/thumb?p=' + p);
+    const badge = it.kind === 'video' ? `<span class="kd">视频${it.frames?it.frames+'帧':''}</span>` : '';
+    el.innerHTML = `
+      <div class="thumb"><img loading="lazy" src="${src}" alt="">${badge}
+        <span class="sz">${fmtMB(it.size||0)}</span></div>
+      <div class="cap" title="${escapeHtml(it.path)}">${escapeHtml(it.name)}</div>
+      <div class="acts">
+        <button class="sm" onclick="mark('${jsStr(it.path)}','adult')">成人</button>
+        <button class="sm" onclick="mark('${jsStr(it.path)}','edge')">擦边</button>
+        <button class="sm danger" onclick="mark('${jsStr(it.path)}','none')">排除</button>
+      </div>`;
+    const th = el.querySelector('.thumb');
+    th.onclick = ()=>openModal(it);
+    grid.appendChild(el);
+  });
+  applyBlur();
+  const from = TOTAL ? OFFSET + 1 : 0;
+  const to = Math.min(OFFSET + PAGE, TOTAL);
+  document.getElementById('revPage').textContent = `${from}-${to} / ${TOTAL}`;
+  document.getElementById('btnPrev').disabled = OFFSET <= 0;
+  document.getElementById('btnNext').disabled = OFFSET + PAGE >= TOTAL;
+}
+
+function page(d){
+  const n = OFFSET + d * PAGE;
+  if (n < 0 || n >= TOTAL) return;
+  OFFSET = n;
+  reloadHits(false);
+}
+
+function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function jsStr(s){ return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+
+function openModal(it){
+  current = it.path;
+  const img = document.getElementById('bigimg');
+  img.src = Q('/preview?p=' + encodeURIComponent(it.path));
+  document.getElementById('mpath').textContent = it.path;
+  document.getElementById('modal').classList.add('on');
+}
+function closeModal(e){
+  if (e && e.target !== e.currentTarget && e.target.tagName === 'IMG') return;
+  document.getElementById('modal').classList.remove('on');
+  document.getElementById('bigimg').src = '';
+}
+document.addEventListener('keydown', e=>{ if (e.key === 'Escape') closeModal(); });
+
+async function mark(path, tier){
+  const r = await post('mark', {path, tier});
+  if (!r.ok) { alert(r.msg || '失败'); return; }
+  closeModal();
+  reloadHits(false);
+}
+
+function exportCsv(){
+  const url = TQ('export?tier=' + encodeURIComponent(TIER));
+  window.location.href = url;
+}
+
+etierHint();
+loadConfig();
+setInterval(async ()=>{
+  try { applyState(await fetch(api('state')).then(x=>x.json())); } catch(e){}
+}, 1500);
+// 判定在跑时，每 15 秒刷新一次审阅列表
+setInterval(()=>{ if (!document.getElementById('btnStop').disabled) reloadHits(false); }, 15000);
+</script>
+</body>
+</html>

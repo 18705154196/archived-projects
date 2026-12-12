@@ -1,0 +1,164 @@
+@echo off
+setlocal EnableExtensions
+set "PKG=%~dp0"
+if "%PKG:~-1%"=="\" set "PKG=%PKG:~0,-1%"
+title 高速网盘下载器 - 绿色一键启动
+
+echo ============================================================
+echo   高速网盘下载器 - 绿色一键启动
+echo   aria2 多线程引擎 + AriaNg 管理界面 + 油猴直链脚本
+echo ============================================================
+echo.
+
+rem ---------------- 1. 找一个能用的现代浏览器 ----------------
+set "PF=%ProgramFiles%"
+set "PF86=%ProgramFiles(x86)%"
+set "PLOCAL=%LOCALAPPDATA%"
+set "BROWSER="
+
+rem 1-a 用户手动指定：浏览器.txt 里写一行浏览器 exe 的完整路径，优先级最高
+if exist "%PKG%\浏览器.txt" for /f "usebackq delims=" %%B in ("%PKG%\浏览器.txt") do if not defined BROWSER if exist "%%~B" set "BROWSER=%%~B"
+if defined BROWSER goto :engine
+
+rem 1-b 常规安装位置
+if not defined BROWSER if exist "%PF%\Google\Chrome\Application\chrome.exe" set "BROWSER=%PF%\Google\Chrome\Application\chrome.exe"
+if not defined BROWSER if exist "%PF86%\Google\Chrome\Application\chrome.exe" set "BROWSER=%PF86%\Google\Chrome\Application\chrome.exe"
+if not defined BROWSER if exist "%PLOCAL%\Google\Chrome\Application\chrome.exe" set "BROWSER=%PLOCAL%\Google\Chrome\Application\chrome.exe"
+if not defined BROWSER if exist "%PF%\Microsoft\Edge\Application\msedge.exe" set "BROWSER=%PF%\Microsoft\Edge\Application\msedge.exe"
+if not defined BROWSER if exist "%PF86%\Microsoft\Edge\Application\msedge.exe" set "BROWSER=%PF86%\Microsoft\Edge\Application\msedge.exe"
+if not defined BROWSER if exist "%PLOCAL%\Microsoft\Edge\Application\msedge.exe" set "BROWSER=%PLOCAL%\Microsoft\Edge\Application\msedge.exe"
+if not defined BROWSER if exist "%PF86%\360\360se6\Application\360se.exe" set "BROWSER=%PF86%\360\360se6\Application\360se.exe"
+if not defined BROWSER if exist "%PF86%\Tencent\QQBrowser\QQBrowser.exe" set "BROWSER=%PF86%\Tencent\QQBrowser\QQBrowser.exe"
+if not defined BROWSER if exist "%PF%\Mozilla Firefox\firefox.exe" set "BROWSER=%PF%\Mozilla Firefox\firefox.exe"
+if not defined BROWSER if exist "%PF86%\Mozilla Firefox\firefox.exe" set "BROWSER=%PF86%\Mozilla Firefox\firefox.exe"
+
+rem 1-c 绿色版 / 改名版（chromex.exe、edgex.exe 这类换了名字的 Chrome 内核）
+if not defined BROWSER if exist "%PLOCAL%\Google\Chrome\Bin\chromex.exe" set "BROWSER=%PLOCAL%\Google\Chrome\Bin\chromex.exe"
+if not defined BROWSER if exist "%PLOCAL%\Microsoft\Edge\Bin\edgex.exe" set "BROWSER=%PLOCAL%\Microsoft\Edge\Bin\edgex.exe"
+if not defined BROWSER for /f "delims=" %%F in ('%SystemRoot%\System32\dir.exe /b /s /a-d "%PLOCAL%\Google\Chrome\chromex.exe" 2^>nul') do if not defined BROWSER set "BROWSER=%%F"
+if not defined BROWSER for /f "delims=" %%F in ('%SystemRoot%\System32\dir.exe /b /s /a-d "%PLOCAL%\Google\Chrome\chrome.exe" 2^>nul') do if not defined BROWSER set "BROWSER=%%F"
+if not defined BROWSER for /f "delims=" %%F in ('%SystemRoot%\System32\dir.exe /b /s /a-d "%PLOCAL%\Microsoft\Edge\edgex.exe" 2^>nul') do if not defined BROWSER set "BROWSER=%%F"
+if not defined BROWSER for /f "delims=" %%F in ('%SystemRoot%\System32\dir.exe /b /s /a-d "%PLOCAL%\Microsoft\Edge\msedge.exe" 2^>nul') do if not defined BROWSER set "BROWSER=%%F"
+
+if defined BROWSER goto :remember
+
+rem 1-d 桌面上的绿色版（桌面可能被重定向到 D: 等其它盘，所以按注册表取真实路径）
+set "DESK="
+for /f "tokens=3,*" %%a in ('%SystemRoot%\System32\reg.exe query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" /v Desktop 2^>nul') do set "DESK=%%b"
+if not defined DESK set "DESK=%USERPROFILE%\Desktop"
+call set "DESK=%DESK%"
+echo [!] 常规位置没找到浏览器，正在桌面查找…
+if exist "%DESK%" for /r "%DESK%" %%F in (chrome*.exe msedge*.exe chromex*.exe edgex*.exe 360se*.exe QQBrowser*.exe firefox.exe) do if not defined BROWSER set "BROWSER=%%F"
+
+if defined BROWSER goto :remember
+
+rem 1-e 兜底：本包自带的便携 Chrome（目标电脑真没有浏览器时才用）
+if exist "%PKG%\便携浏览器\Chrome\chrome.exe" set "BROWSER=%PKG%\便携浏览器\Chrome\chrome.exe"
+if defined BROWSER goto :engine
+
+echo [!] 本机没检测到 Chrome / Edge / 360 / QQ 浏览器等现代浏览器。
+echo     AriaNg 管理界面需要现代浏览器，IE 打不开。
+echo     若你的浏览器是绿色版、装在别处，可把它的 exe 完整路径
+echo     写进本目录下的 浏览器.txt（一行一个路径），再运行本脚本。
+echo.
+set "ANS="
+set /p "ANS=是否现在下载绿色版 Chrome ？约 200MB ，只需一次 [Y/N]: "
+if /i "%ANS%"=="Y" call "%PKG%\下载便携浏览器.bat"
+if exist "%PKG%\便携浏览器\Chrome\chrome.exe" set "BROWSER=%PKG%\便携浏览器\Chrome\chrome.exe"
+if not defined BROWSER goto :no_browser
+goto :engine
+
+rem 记住这次找到的浏览器，下次直接命中，不再全盘找
+:remember
+> "%PKG%\浏览器.txt" echo %BROWSER%
+
+:engine
+echo 使用浏览器: %BROWSER%
+echo.
+
+rem ---------------- 2. 启动 aria2 下载引擎 ----------------
+%SystemRoot%\System32\tasklist.exe /fi "imagename eq aria2c.exe" 2>nul | %SystemRoot%\System32\find.exe /i "aria2c.exe" >nul
+if not errorlevel 1 goto :engine_running
+
+if not exist "%PKG%\下载" mkdir "%PKG%\下载"
+cd /d "%PKG%"
+start "aria2-engine" /min "%PKG%\aria2\aria2c.exe" --conf-path="%PKG%\aria2\aria2.conf"
+%SystemRoot%\System32\PING.EXE -n 3 127.0.0.1 >nul 2>&1
+%SystemRoot%\System32\tasklist.exe /fi "imagename eq aria2c.exe" 2>nul | %SystemRoot%\System32\find.exe /i "aria2c.exe" >nul
+if not errorlevel 1 goto :engine_ok
+
+echo [X] aria2 引擎启动失败。
+echo     常见原因：安全软件拦截了 aria2\aria2c.exe，或 6800 端口被占用。
+echo     可把本文件夹加入杀毒软件信任区后重试。
+echo.
+pause
+exit /b 1
+
+:engine_ok
+echo [1/3] aria2 多线程下载引擎已启动   RPC: http://127.0.0.1:6800/jsonrpc
+goto :guard
+
+:engine_running
+echo [1/3] aria2 已在运行
+goto :guard
+
+rem ---------------- 2.5 启动自适应并发守护 ----------------
+rem 按 CPU / 可用内存 / 磁盘队列实时升降并发：资源充裕拉满 16 连接，机器吃紧自动降到 2 连接
+:guard
+if not exist "%PKG%\自适应并发.ps1" goto :ui
+
+set "GPID="
+if exist "%PKG%\自适应.pid" set /p GPID=<"%PKG%\自适应.pid"
+rem 注意：这里的 if 不能和管道写在同一行，否则管道优先级会让 if 只作用于左边，
+rem       导致 GPID 为空时 find "" 匹配到任意行，误判成"守护已在运行"
+if not defined GPID goto :guard_start
+%SystemRoot%\System32\tasklist.exe /fi "PID eq %GPID%" /nh 2>nul | %SystemRoot%\System32\find.exe "%GPID%" >nul
+if not errorlevel 1 goto :guard_running
+
+:guard_start
+rem 只用 /min 最小化，不要加 -WindowStyle Hidden：
+rem 隐藏窗口执行脚本是杀软（火绒等）判定恶意脚本的头号特征，会被直接删掉整个 bat
+start "aria2-adaptive" /min "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%PKG%\自适应并发.ps1" -AdaptiveGuard
+%SystemRoot%\System32\PING.EXE -n 3 127.0.0.1 >nul 2>&1
+echo [自适应] 已接管并发控制：机器空闲自动拉满 16 连接，变卡自动降档
+echo          （任务栏那个最小化的 PowerShell 窗口就是它，别关）
+goto :ui
+
+:guard_running
+echo [自适应] 并发守护已在运行，沿用当前档位
+
+rem ---------------- 3. 打开管理界面与网盘 ----------------
+:ui
+rem 内置暴力猴（Violentmonkey）：随启动器一起用 --load-extension 加载，不必去扩展商店
+set "BEXT="
+if exist "%PKG%\浏览器扩展\Violentmonkey\manifest.json" set BEXT=--load-extension="%PKG%\浏览器扩展\Violentmonkey"
+
+start "" "%BROWSER%" %BEXT% "%PKG%\AriaNg\index.html"
+echo [2/3] 已打开 AriaNg 下载管理界面
+start "" "%BROWSER%" %BEXT% "https://pan.baidu.com"
+echo [3/3] 已打开百度网盘网页版
+echo.
+echo 首次使用，只需做一次：
+if defined BEXT (
+  echo   1. 内置暴力猴已自动加载，不用另装扩展
+) else (
+  echo   1. 未检测到内置扩展，请自行安装 篡改猴 / Tampermonkey
+)
+echo   2. 把下面这个文件直接拖进浏览器窗口，会弹出安装提示：
+echo      %PKG%\油猴脚本\网盘直链下载助手.user.js
+start "" explorer.exe /select,"%PKG%\油猴脚本\网盘直链下载助手.user.js"
+echo.
+echo 日常使用：网盘页勾选文件 → 点“下载助手” → 获取直链 → 推送到 Aria2
+echo 任务会出现在 AriaNg 里开始多线程下载，文件落在：%PKG%\下载
+echo 停止引擎请运行：停止.bat
+echo.
+pause
+exit /b 0
+
+:no_browser
+echo.
+echo [X] 仍然没有可用浏览器，已退出。
+echo     请先运行「下载便携浏览器.bat」，或自行安装 Chrome / Edge 后再试。
+echo.
+pause
+exit /b 1

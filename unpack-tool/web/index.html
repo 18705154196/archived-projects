@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>批量解压器</title>
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    --bg: #f4f6f9; --card: #ffffff; --line: #e2e6ee; --text: #1c2430;
+    --muted: #6b7787; --brand: #2563c9; --brand-d: #1b4c9e;
+    --ok: #17803d; --warn: #b45309; --bad: #b91c1c;
+  }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.55 "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 22px 20px 40px; }
+  header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: .5px; }
+  .meta { color: var(--muted); font-size: 12.5px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 16px 18px; margin-bottom: 14px;
+    box-shadow: 0 1px 2px rgba(20,30,50,.04);
+  }
+  .row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .row:last-child { margin-bottom: 0; }
+  .row > label { width: 92px; flex: none; color: var(--muted); font-size: 13px; }
+  input[type=text] {
+    flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line);
+    border-radius: 7px; font: inherit; font-size: 13px; background: #fbfcfe; color: var(--text);
+  }
+  input[type=text]:focus { outline: none; border-color: var(--brand); background: #fff; }
+  button {
+    font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 7px;
+    border: 1px solid var(--line); background: #fff; color: var(--text); cursor: pointer;
+    transition: .14s;
+  }
+  button:hover:not(:disabled) { border-color: #c3ccda; background: #f7f9fc; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  button.primary:hover:not(:disabled) { background: var(--brand-d); border-color: var(--brand-d); }
+  button.danger { color: var(--bad); border-color: #f0c8c8; }
+  .opts { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-top: 12px;
+          padding-top: 12px; border-top: 1px dashed var(--line); }
+  .chk { display: inline-flex; align-items: center; gap: 6px; color: #3c4757; font-size: 13px;
+         cursor: pointer; user-select: none; }
+  .chk input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--brand); cursor: pointer; }
+  .num { width: 62px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
+         font: inherit; font-size: 13px; background: #fbfcfe; }
+  .danger-chk { color: #a12a2a; }
+  .danger-chk input { accent-color: #c0392b; }
+  .hint { font-size: 12px; color: var(--muted); margin-left: 2px; }
+  .delhint { margin-top: 9px; padding: 9px 12px; background: #fdf6f5; border: 1px solid #f3d9d6;
+             border-radius: 8px; color: #8f3a33; font-size: 12.5px; display: none; }
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+  .grow { flex: 1; }
+  .stat { color: var(--muted); font-size: 13px; }
+  .bar { height: 6px; background: #e8ecf3; border-radius: 99px; overflow: hidden; margin: 4px 0 0; }
+  .bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg,#3b82f6,#2563c9);
+             border-radius: 99px; transition: width .3s ease; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    text-align: left; font-weight: 500; color: var(--muted); font-size: 12px;
+    padding: 7px 10px; border-bottom: 1px solid var(--line); position: sticky; top: 0;
+    background: #fff; z-index: 2;
+  }
+  tbody td { padding: 7px 10px; border-bottom: 1px solid #f2f4f8; vertical-align: top; }
+  tbody tr:hover { background: #fafbfd; }
+  .scroll { max-height: 44vh; overflow: auto; border: 1px solid var(--line);
+            border-radius: 9px; background: #fff; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; white-space: nowrap; }
+  .t-ok { background: #e7f6ec; color: var(--ok); }
+  .t-warn { background: #fdf1e0; color: var(--warn); }
+  .t-bad { background: #fbe9e9; color: var(--bad); }
+  .t-idle { background: #eef1f6; color: var(--muted); }
+  .mono { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; }
+  .dim { color: var(--muted); }
+  .ellip { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pw { color: var(--brand); font-weight: 600; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); font-size: 13px; }
+  /* 待续试面板 */
+  #pendCard { display: none; border-color: #f0d9b5; background: #fffdf8; }
+  #stuckCard { display: none; border-color: #e3b0b0; background: #fff8f8; }
+  .decision-btns { display: flex; gap: 6px; flex: none; }
+  .decision-btns button { padding: 4px 10px; font-size: 12px; }
+  .d-enum { color: #1b6fb3; border-color: #bcdcf0; }
+  .d-wait { color: #8a6d1a; border-color: #ecdca8; }
+  .dtag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; }
+  .dtag-wait { background: #fbf2d8; color: #8a6d1a; }
+  .dtag-enum { background: #e2f0fb; color: #1b6fb3; }
+  .dtag-retry { background: #e7f6ec; color: #17803d; }
+  .pend-h { font-weight: 600; font-size: 14px; margin-bottom: 5px; }
+  .pend-sub { color: var(--muted); font-size: 12.5px; margin-bottom: 10px; }
+  .plist { max-height: 200px; overflow: auto; border: 1px solid #f0e2c8; border-radius: 8px;
+           background: #fff; margin-bottom: 12px; }
+  .pitem { display: flex; align-items: center; gap: 12px; padding: 7px 12px;
+           border-bottom: 1px solid #f7f1e6; font-size: 13px; }
+  .pitem:last-child { border-bottom: none; }
+  .pitem .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pitem .dt { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .pitem .miss { color: #b45309; font-size: 12px; white-space: nowrap; }
+  .pact { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  /* 目录选择器 */
+  .mask { position: fixed; inset: 0; background: rgba(18,26,40,.42); display: none;
+          align-items: center; justify-content: center; z-index: 50; }
+  .mask.on { display: flex; }
+  .dlg { background: #fff; width: 620px; max-width: 92vw; border-radius: 12px;
+         box-shadow: 0 18px 50px rgba(10,20,40,.24); overflow: hidden; }
+  .dlg-h { padding: 14px 18px; border-bottom: 1px solid var(--line); font-weight: 600; }
+  .dlg-p { padding: 10px 18px; color: var(--muted); font-size: 12.5px; word-break: break-all;
+           background: #fafbfd; border-bottom: 1px solid var(--line); }
+  .dlg-l { height: 320px; overflow: auto; padding: 6px 0; }
+  .dirs { list-style: none; margin: 0; padding: 0; }
+  .dirs li { padding: 7px 18px; cursor: pointer; font-size: 13px; }
+  .dirs li:hover { background: #f2f6fd; color: var(--brand); }
+  .dlg-f { padding: 12px 18px; display: flex; gap: 10px; justify-content: flex-end;
+           border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>批量解压器</h1>
+    <span class="meta" id="meta">正在读取环境...</span>
+  </header>
+
+  <div class="card">
+    <div class="row">
+      <label>待解压</label>
+      <input type="text" id="src" placeholder="压缩包所在目录，或单个压缩包路径">
+      <button onclick="pick('src')">选择</button>
+    </div>
+    <div class="row">
+      <label>输出到</label>
+      <input type="text" id="out" placeholder="留空则输出到源目录下的 _unpacked">
+      <button onclick="pick('out')">选择</button>
+    </div>
+    <div class="row">
+      <label>密码本</label>
+      <input type="text" id="pw" placeholder="可选，留空则使用 passwords 目录">
+      <button onclick="pick('pw')">选择</button>
+    </div>
+    <div class="opts">
+      <span class="chk">并发 <input class="num" type="number" id="jobs" value="4" min="1" max="16"></span>
+      <label class="chk"><input type="checkbox" id="nested" checked> 解多层包</label>
+      <label class="chk"><input type="checkbox" id="variants"> 密码变体</label>
+      <label class="chk"><input type="checkbox" id="overwrite"> 覆盖已存在</label>
+      <label class="chk"><input type="checkbox" id="flat"> 平铺不建子目录</label>
+      <span class="chk">单包试密码
+        <input class="num" type="number" id="budget" value="90" min="0" max="7200"> 秒后让位
+      </span>
+      <label class="chk danger-chk"><input type="checkbox" id="deleteAfter"> 成功后删除原包</label>
+    </div>
+    <div class="delhint" id="delhint">
+      删除的是<b>你原来的压缩包</b>（分卷会整组删）。只有确认已解出文件才会动手，
+      解压失败或产出为空一律不删。
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <button id="btnScan" onclick="doScan()">扫描预演</button>
+    <button id="btnRun" class="primary" onclick="doStart()">开始解压</button>
+    <button id="btnStop" class="danger" onclick="doStop()" disabled>停止</button>
+    <span class="grow"></span>
+    <span class="stat" id="stat">就绪</span>
+  </div>
+  <div class="bar"><i id="prog"></i></div>
+
+  <div class="scroll" style="margin-top:14px">
+    <table>
+      <thead><tr>
+        <th style="width:98px">状态</th><th>压缩包</th><th style="width:66px">格式</th>
+        <th style="width:140px">密码</th><th style="width:72px">大小</th>
+        <th style="width:50px">文件</th><th style="width:250px">备注</th>
+      </tr></thead>
+      <tbody id="rows"><tr><td colspan="7" class="empty">还没有任务。选择目录后点「扫描预演」看看能解出什么。</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="pendCard">
+    <div class="pend-h">待续试 <span id="pendCount">0</span> 个包</div>
+    <div class="pend-sub" id="pendSub"></div>
+    <div class="plist" id="pendList"></div>
+    <div class="pact">
+      <button class="primary" onclick="retryAll()">继续试（不限时间）</button>
+      <button onclick="forgetAll()">从队列移除</button>
+      <span class="hint" id="retryHint"></span>
+    </div>
+  </div>
+
+  <div class="card" id="stuckCard">
+    <div class="pend-h">卡住待决策 <span id="stuckCount">0</span> 个包
+      <span class="dim" style="font-weight:400;font-size:12.5px">（当前密码本+变体都试过仍解不出）</span>
+    </div>
+    <div class="pend-sub" id="stuckSub"></div>
+    <div class="plist" id="stuckList"></div>
+    <div class="pact">
+      <button class="primary" onclick="enumerateAll()">全部挂机枚举</button>
+      <button onclick="retryAllStuck()">全部继续尝试</button>
+      <span class="hint" id="stuckHint"></span>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="mask">
+  <div class="dlg">
+    <div class="dlg-h">选择目录</div>
+    <div class="dlg-p mono" id="dlgPath">D:\</div>
+    <div class="dlg-l"><ul class="dirs" id="dlgList"></ul></div>
+    <div class="dlg-f">
+      <button onclick="closePick()">取消</button>
+      <button onclick="goUp()">上一级</button>
+      <button class="primary" onclick="confirmPick()">选定此目录</button>
+    </div>
+  </div>
+</div>
+
+<script>
+var TOKEN = "", curPath = "D:/", pickTarget = "", timer = null, lastRunning = false;
+var pendItems = [];
+
+function $(id) { return document.getElementById(id); }
+
+function size(n) {
+  if (n === undefined || n === null) return "";
+  var u = ["B", "KB", "MB", "GB", "TB"], i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? n : n.toFixed(1)) + u[i];
+}
+
+function esc(s) {
+  return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+
+function tagOf(st) {
+  if (st === "ok" || st === "ok_warn") return ["t-ok", st === "ok" ? "成功" : "成功(警告)"];
+  if (st === "paused") return ["t-warn", "待续试"];
+  if (st === "need_password") return ["t-warn", "缺密码"];
+  if (st === "bad_password") return ["t-warn", "密码未命中"];
+  if (st === "draft") return ["t-idle", "待处理"];
+  if (st === "running") return ["t-idle", "排队中"];
+  return ["t-bad", st === "corrupt" ? "数据损坏" : st === "unsupported" ? "不支持" : "失败"];
+}
+
+async function api(path, body) {
+  var opt = (body === undefined)
+    ? { headers: { "X-Token": TOKEN } }
+    : {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Token": TOKEN },
+        body: JSON.stringify(body)
+      };
+  var r = await fetch(path, opt);
+  // 界面重启后 token 会变，旧标签页所有按钮否则一直是 403「点了没反应」。
+  if (r.status === 403) {
+    try {
+      var c = await (await fetch("/api/config")).json();
+      if (c.token) { TOKEN = c.token; opt.headers["X-Token"] = TOKEN; r = await fetch(path, opt); }
+    } catch (e) { /* 服务重启期间忽略 */ }
+  }
+  if (!r.ok) return { ok: false, error: "HTTP " + r.status };
+  try { return await r.json(); }
+  catch (e) { return { ok: false, error: "返回不是 JSON（接口路径可能不对）" }; }
+}
+
+function confirmDelete() {
+  return !$("deleteAfter").checked ||
+    confirm("「成功后删除原包」当前是勾选状态：本轮解成功的包会把原压缩包删掉（分卷整组删）。确定吗？");
+}
+
+/* ---------------- 目录选择 ---------------- */
+function join(a, b) {
+  if (/[\\/]$/.test(a)) return a + b;
+  return a + "\\" + b;
+}
+
+async function openPick(start) {
+  var r = await api("/api/browse", { path: start || "D:/" });
+  if (!r.ok) { alert(r.error); return; }
+  curPath = r.path;
+  $("dlgPath").textContent = r.path;
+  var ul = $("dlgList");
+  ul.innerHTML = "";
+  ul.dataset.parent = r.parent || r.path;
+  if (!r.dirs.length) {
+    ul.innerHTML = '<li class="dim" style="cursor:default">（没有子目录）</li>';
+  } else {
+    r.dirs.forEach(function (d) {
+      var li = document.createElement("li");
+      li.textContent = d;
+      li.onclick = function () { openPick(join(r.path, d)); };
+      ul.appendChild(li);
+    });
+  }
+  $("mask").classList.add("on");
+}
+
+function pick(target) {
+  pickTarget = target;
+  var cur = $(target).value || $("src").value || "D:/";
+  if (target !== "pw") openPick(cur);
+  else openPick(cur.replace(/[\\/][^\\/]*$/, "") || "D:/");
+}
+
+function closePick() { $("mask").classList.remove("on"); }
+function goUp() { openPick($("dlgList").dataset.parent || curPath); }
+
+function confirmPick() {
+  $(pickTarget).value = curPath;
+  closePick();
+  if (pickTarget === "src") {
+    var base = curPath.replace(/[\\/]+$/, "");
+    // 便携包可能跑在 U 盘/别的盘，C 盘源目录时退回界面所在目录，不写死 D 盘
+    $("out").value = /^C:/i.test(base)
+      ? ((window.CFG && CFG.defaultOut) || base + "\\_unpacked")
+      : base + "\\_unpacked";
+    doScan();
+  }
+  if (pickTarget === "pw") boot();
+}
+
+$("mask").onclick = function (e) { if (e.target === $("mask")) closePick(); };
+
+/* ---------------- 表格 ---------------- */
+function render(items) {
+  var tb = $("rows");
+  if (!items.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="empty">没有可解压的压缩包</td></tr>';
+    return;
+  }
+  tb.innerHTML = items.map(function (it) {
+    var t = tagOf(it.status);
+    var kind = it.kind ? esc(it.kind) + (it.volumes > 1 ? " x" + it.volumes : "") : "";
+    var tail = (it.deleted ? "已删原包 " + it.deleted + " 个  " : "") + (it.message || "");
+    return "<tr>"
+      + '<td><span class="tag ' + t[0] + '">' + t[1] + "</span></td>"
+      + '<td><div class="ellip" title="' + esc(it.path || it.name) + '">' + esc(it.name) + "</div></td>"
+      + '<td class="dim">' + kind + "</td>"
+      + '<td class="pw mono">' + esc(it.password || "") + "</td>"
+      + '<td class="dim">' + (it.size ? size(it.size) : "") + "</td>"
+      + '<td class="dim">' + (it.files || "") + "</td>"
+      + '<td class="dim ellip" title="' + esc(tail) + '">' + esc(tail) + "</td>"
+      + "</tr>";
+  }).join("");
+}
+
+/* ---------------- 扫描 / 运行 ---------------- */
+var outTouched = false;
+$("out").addEventListener("input", function () { outTouched = true; });
+
+async function doScan() {
+  var src = $("src").value.trim();
+  if (!src) { alert("请先选择待解压目录"); return; }
+  $("stat").textContent = "扫描中...";
+  var r = await api("/api/scan", { path: src });
+  if (!r.ok) { $("stat").textContent = r.error; return; }
+  // boot() 会预填默认输出目录，旧版那个值一旦存在就再也不会被扫描结果覆盖，
+  // 用户直接在输入框改源路径时会解到工具目录而不是源目录下的 _unpacked。
+  if (!outTouched) $("out").value = r.out;
+  render(r.tasks.map(function (t) {
+    return { status: "draft", name: t.name, kind: t.kind, size: t.size,
+             volumes: t.volumes, password: "", files: "", message: t.path, path: t.path };
+  }));
+  $("stat").textContent = "识别 " + r.count + " 个包（" + r.files + " 个文件），合计 " + size(r.totalSize);
+  $("prog").style.width = "0%";
+}
+
+async function doStart() {
+  var src = $("src").value.trim();
+  if (!src) { alert("请先选择待解压目录"); return; }
+  if (!confirmDelete()) return;
+
+  $("btnRun").disabled = true;
+  $("btnScan").disabled = true;
+  $("btnStop").disabled = false;
+
+  var r = await api("/api/start", {
+    src: src,
+    out: $("out").value.trim(),
+    pwPath: $("pw").value.trim(),
+    jobs: +$("jobs").value || 4,
+    variants: $("variants").checked,
+    overwrite: $("overwrite").checked,
+    flat: $("flat").checked,
+    nested: $("nested").checked,
+    deleteAfter: $("deleteAfter").checked,
+    pwBudget: +$("budget").value || 0
+  });
+
+  if (!r.ok) {
+    alert(r.error);
+    $("btnRun").disabled = false;
+    $("btnScan").disabled = false;
+    $("btnStop").disabled = true;
+    return;
+  }
+  $("stat").textContent = "开始解压 " + r.count + " 个包 -> " + r.out
+    + (r.note ? "　｜　" + r.note : "");
+  lastRunning = true;
+  if (timer) clearInterval(timer);
+  timer = setInterval(poll, 500);
+}
+
+async function doStop() {
+  var r = await api("/api/stop", {});
+  $("stat").textContent = r.ok ? "正在停止..." : r.error;
+}
+
+function summarize(s) {
+  var bad = 0, nopw = 0, paused = 0, deleted = 0;
+  s.items.forEach(function (i) {
+    if (i.status === "paused") paused++;
+    else if (i.status === "need_password" || i.status === "bad_password") nopw++;
+    else if (i.status !== "ok" && i.status !== "ok_warn") bad++;
+    deleted += (i.deleted || 0);
+  });
+  var txt = "完成 · 成功 " + s.okCount + " · 待续试 " + (paused + nopw) + " · 失败 " + bad
+    + " · 解出 " + size(s.sumOk) + " · 用时 " + s.elapsed + "s";
+  if (deleted) txt += " · 已删原包 " + deleted + " 个";
+  return txt;
+}
+
+function eta(sec) {
+  if (sec == null) return "—";
+  if (sec < 60) return Math.round(sec) + " 秒";
+  if (sec < 3600) return Math.round(sec / 60) + " 分钟";
+  var h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  return h + " 小时" + (m ? " " + m + " 分" : "");
+}
+
+async function poll() {
+  try {
+    var s = await api("/api/state");
+    if (s.items && s.items.length) render(s.items);
+    var pct = s.total ? Math.round(s.done / s.total * 100) : 0;
+    $("prog").style.width = pct + "%";
+
+    if (s.running) {
+      var extra = "";
+      if (s.pwDone) {
+        extra += " · 试密码 " + s.pwDone + (s.rate ? "（" + s.rate + " 条/秒）" : "");
+      }
+      if (s.etaSec != null) extra += " · 预计还要 " + eta(s.etaSec);
+      if (s.stopping) extra += " · 正在停止…";
+      $("stat").textContent = "解压中 " + s.done + "/" + s.total
+        + " · 成功 " + s.okCount + " · 用时 " + s.elapsed + "s" + extra;
+      $("btnRun").disabled = true;
+      $("btnScan").disabled = true;
+      $("btnStop").disabled = s.stopping;
+    } else if (lastRunning || s.total) {
+      $("stat").textContent = summarize(s);
+      $("btnRun").disabled = false;
+      $("btnScan").disabled = false;
+      $("btnStop").disabled = true;
+      if (lastRunning) {
+        lastRunning = false;
+        boot();
+        loadPending();
+        loadStuck();
+      }
+    }
+  } catch (e) {
+    $("stat").textContent = "界面服务未响应（可能刚重启），正在重试…";
+    // 服务重启后旧 token 失效：重新取一次，不要静默卡住
+    try { await boot(); } catch (e2) { }
+  }
+}
+
+/* ---------------- 待续试队列 ---------------- */
+async function loadPending() {
+  var r = await api("/api/pending", { pwPath: ($("pw").value || "").trim() });
+  pendItems = (r.items || []).filter(function (x) { return x.alive; });
+  var card = $("pendCard");
+  if (!pendItems.length) { card.style.display = "none"; return; }
+
+  card.style.display = "block";
+  $("pendCount").textContent = pendItems.length;
+  var due = {};
+  (r.duePaths || []).forEach(function (p) { due[p] = 1; });
+  var dueN = (r.duePaths || []).length;
+
+  $("pendSub").textContent = "这些包还没解出来，记录都留着。密码库里现有 "
+    + r.passwordCount + " 条密码"
+    + (dueN ? "，其中 " + dueN + " 个包在你补充密码本后已可再试一轮。"
+            : "。等你更新密码本后再点「继续试」就有机会。");
+
+  $("pendList").innerHTML = pendItems.map(function (x) {
+    return '<div class="pitem">'
+      + '<span class="nm" title="' + esc(x.path) + '">' + esc(x.name) + "</span>"
+      + '<span class="dt">试过 ' + (x.tried || 0) + " 条</span>"
+      + '<span class="dt">' + esc(x.lastTry || "") + "</span>"
+      + '<span class="miss">' + (due[x.path] ? "密码本已更新" : "等新密码") + "</span>"
+      + "</div>";
+  }).join("");
+}
+
+async function retryAll() {
+  if (!pendItems.length || !confirmDelete()) return;
+  $("retryHint").textContent = "正在启动...";
+  var r = await api("/api/retry", {
+    paths: pendItems.map(function (x) { return x.path; }),
+    out: $("out").value.trim(),
+    pwPath: $("pw").value.trim(),
+    deleteAfter: $("deleteAfter").checked
+  });
+  if (!r.ok) { $("retryHint").textContent = r.error; return; }
+  $("retryHint").textContent = "已开始慢试 " + r.count + " 个包（不限时间）";
+  lastRunning = true;
+  if (timer) clearInterval(timer);
+  timer = setInterval(poll, 500);
+}
+
+async function forgetAll() {
+  if (!pendItems.length) return;
+  if (!confirm("把这 " + pendItems.length + " 个包从待续试队列移除？\n"
+             + "只是不再自动重试，原压缩包不会动。")) return;
+  var r = await api("/api/forget", {
+    paths: pendItems.map(function (x) { return x.path; })
+  });
+  $("retryHint").textContent = "已移除 " + r.removed + " 个，队列剩余 " + r.left + " 个";
+  loadPending();
+}
+
+/* ---------------- 卡住待决策 ---------------- */
+var stuckItems = [];
+
+async function loadStuck() {
+  var r;
+  try { r = await api("/api/stuck", {}); }
+  catch (e) { $("stuckCard").style.display = "none"; return; }
+  if (!r || !r.ok) { $("stuckCard").style.display = "none"; return; }
+  stuckItems = (r.items || []).filter(function (x) { return x.alive; });
+  var card = $("stuckCard");
+  if (!stuckItems.length) { card.style.display = "none"; return; }
+
+  card.style.display = "block";
+  $("stuckCount").textContent = stuckItems.length;
+  $("stuckSub").innerHTML = "这些包用当前密码本(含变体)全试过仍解不出，<b>没有自动丢弃</b>。"
+    + "你可以逐个决定：<br>"
+    + "· <b>继续尝试</b>：用现有字典再跑两趟（有时变体/边界能中）<br>"
+    + "· <b>挂机枚举</b>：无时限慢慢磨，并常驻轮询——你往 passwords 目录补了新密码本后自动续试<br>"
+    + "· <b>等密码本</b>：先搁着，密码本条目变多时自动解锁再试（默认）<br>"
+    + "当前密码本 " + r.passwordCount + " 条"
+    + (r.duePaths && r.duePaths.length
+        ? "，其中 " + r.duePaths.length + " 个已因密码本更新可再试。"
+        : "。");
+
+  $("stuckList").innerHTML = stuckItems.map(function (x) {
+    var dt = x.decision || "wait";
+    var tag = dt === "enumerate" ? '<span class="dtag dtag-enum">挂机枚举中</span>'
+            : dt === "retry"    ? '<span class="dtag dtag-retry">待再试</span>'
+            :                      '<span class="dtag dtag-wait">等密码本</span>';
+    return '<div class="pitem">'
+      + '<span class="nm" title="' + esc(x.path) + '">' + esc(x.name) + "</span>"
+      + '<span class="dt">试过 ' + (x.tried || 0) + " 条</span>"
+      + '<span class="dt">' + esc(x.lastTry || "") + "</span>"
+      + tag
+      + '<span class="decision-btns">'
+      + '<button onclick="decide(\'' + x.fp + '\',\'retry\')">继续尝试</button>'
+      + '<button class="d-enum" onclick="decide(\'' + x.fp + '\',\'enumerate\')">挂机枚举</button>'
+      + '<button class="d-wait" onclick="decide(\'' + x.fp + '\',\'wait\')">等密码本</button>'
+      + "</span>"
+      + "</div>";
+  }).join("");
+}
+
+async function decide(fp, decision) {
+  var r = await api("/api/decide", { fp: fp, decision: decision });
+  if (!r.ok) { alert(r.error); return; }
+  loadStuck();
+  if (decision === "enumerate") {
+    if (!confirmDelete()) return;
+    // 标记后启动/复用挂机枚举
+    var e = await api("/api/enumerate", {
+      scope: "stuck",
+      out: $("out").value.trim(),
+      pwPath: $("pw").value.trim(),
+      deleteAfter: $("deleteAfter").checked
+    });
+    $("stuckHint").textContent = e.ok ? "已启动挂机枚举，常驻轮询新密码本"
+                                      : ("提示：" + (e.error || "") + "（决策已记录，运行中实例会自动接管）");
+    lastRunning = true;
+    if (timer) clearInterval(timer);
+    timer = setInterval(poll, 500);
+  }
+}
+
+async function enumerateAll() {
+  if (!confirmDelete()) return;
+  $("stuckHint").textContent = "正在启动挂机枚举...";
+  var r = await api("/api/enumerate", {
+    scope: "stuck",
+    out: $("out").value.trim(),
+    pwPath: $("pw").value.trim(),
+    deleteAfter: $("deleteAfter").checked
+  });
+  if (!r.ok) { $("stuckHint").textContent = r.error; return; }
+  $("stuckHint").textContent = "已开始挂机枚举 " + r.count + " 个卡住包（无时限，常驻轮询新密码本）";
+  lastRunning = true;
+  if (timer) clearInterval(timer);
+  timer = setInterval(poll, 500);
+}
+
+async function retryAllStuck() {
+  if (!confirmDelete()) return;
+  $("stuckHint").textContent = "正在启动...";
+  var r = await api("/api/retry", {
+    scope: "all", includeWait: true,
+    paths: stuckItems.map(function (x) { return x.path; }),
+    out: $("out").value.trim(),
+    pwPath: $("pw").value.trim(),
+    deleteAfter: $("deleteAfter").checked
+  });
+  if (!r.ok) { $("stuckHint").textContent = r.error; return; }
+  $("stuckHint").textContent = "已开始对 " + r.count + " 个卡住包继续两趟尝试";
+  lastRunning = true;
+  if (timer) clearInterval(timer);
+  timer = setInterval(poll, 500);
+}
+
+/* ---------------- 启动 ---------------- */
+async function boot() {
+  var c = await api("/api/config");
+  TOKEN = c.token;
+  window.CFG = c;
+  $("meta").textContent = "7-Zip " + c.engine + " · 密码本 " + c.passwordCount + " 条"
+    + " · 命中缓存 " + c.cacheHits + " 条"
+    + (c.pendingCount ? " · 待续试 " + c.pendingCount + " 个" : "")
+    + (c.hasUnrar ? " · UnRAR 就绪" : "");
+  if (!$("out").value) $("out").value = c.defaultOut;
+}
+
+$("deleteAfter").onchange = function (e) {
+  $("delhint").style.display = e.target.checked ? "block" : "none";
+};
+
+(async function init() {
+  await boot();
+  await loadPending();
+  await loadStuck();
+  poll();
+})();
+</script>
+</body>
+</html>
