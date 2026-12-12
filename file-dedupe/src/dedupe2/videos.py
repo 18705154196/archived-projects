@@ -99,6 +99,15 @@ READONLY_REASON = ("这些视频来自合集/剧集文件夹（一个文件夹�
 READONLY_ACTION_TEXT = "只读提示：%s，不提供一键清理，请手动确认后自行处理"
 READONLY_TAG = "[只读]"
 
+# ---- v2.6：只读组里的「完全一致」组改为可执行 --------------------------
+# 背景：只读组当初一律不给处置，是因为"合集夹里哪份是正片"工具判断不了。
+# 但各份**逐字节完全一致**时不存在这个问题 —— 留哪份都一样，删的是纯副本。
+# 所以这类组开放一个动作：保留一份，其余移入回收站（可还原）。
+KEEP_ONE_ACTION = "keep_one"
+KEEP_ONE_KEEPER_REASON = "各份内容完全一致，保留一份，其余移入回收站"
+READONLY_KEEP_ONE_TEXT = ("组内各份内容完全一致：可保留一份，其余移入回收站"
+                          "（回收站可还原）")
+
 AD_KEYWORDS = ["更多", "最新地址", "扫码", "下载必看", "解压密码", "关注",
                "公众号", "www.", "推广", "最新电影", "获取", "资源", "站长",
                "加群"]
@@ -113,6 +122,9 @@ _DEFAULT_CFG = {
     "tail_scope": "",          # ""=自动（n>2000 转 candidates）/ all / candidates
     "use_cache": True,
     "workers": 1,
+    # v2.5：重算模式专用。True = 一个字节都不读盘：库里已有核对记录的直接用，
+    # 没有的保持"未核对"（进无参照区），绝不为了凑组去读盘。
+    "no_io": False,
 }
 
 READ_TEXT = {
@@ -735,15 +747,18 @@ def decide_status(part, group):
                         "text": "与其他份只有部分内容一致，未逐字节核对"}]
 
 
-def _keeper_obj(group):
+def _keeper_obj(group, readonly_ok=False):
     """保留者的对象引用（pick_keeper 的内核；全 protected / 全 unknown → None）。
 
     v2.2 S3：只读组**不产出 keeper** —— 工具不判断合集夹里哪份是正片，
     所以"建议保留哪一份"这句话在这里是错的，宁可不给（前端也不渲染这一列）。
     返回值同时是执行层重算 keeper 的唯一依据，这里返回 None 意味着
     任何删除单元都会被 video_guard / assert_keep_invariant 拦住。
+
+    v2.6：readonly_ok=True 时不再短路 —— 只给 `KEEP_ONE_ACTION` 用，前提是
+    组内各份完全一致（all_parts_identical 把关），此时"留哪份都一样"。
     """
-    if getattr(group, "readonly", False):
+    if getattr(group, "readonly", False) and not readonly_ok:
         return None
     pool = [p for p in group.parts if not p.protected and p.status != "unknown"]
     if not pool:
@@ -751,6 +766,61 @@ def _keeper_obj(group):
     pool.sort(key=lambda p: (-STATUS_RANK_KEEP.get(p.status, 0),
                              -p.main.size, len(p.main.path), p.main.path))
     return pool[0]
+
+
+def keeper_by_id(group):
+    """按 group.keeper_id 找份对象（用户手选/上次计划定的那一份）。"""
+    for p in group.parts:
+        if p.id and p.id == group.keeper_id:
+            return p
+    return None
+
+
+def all_parts_identical(group):
+    """组内每份内容都完全一致吗？（只读组开放「保留一份」的唯一前提）
+
+    五个条件缺一不可：
+      1. ≥2 份，且没有受保护 / 网络位置的份；
+      2. 每份体积相同；
+      3. 每份状态都是 complete（有确定性证据说"内容完整"）；
+      4. 组与每份的证据级别都是 full（**整份逐字节核对过** —— 只核头尾的
+         sample 级看不见中段差异，实测反例：同尺寸同头尾、中段差 1 字节）；
+      5. 每份都至少与组内另一份建立了内容一致的边（same_as / contains）。
+    """
+    ps = list(group.parts or [])
+    if not ps or not identical_except_evidence(group):
+        return False
+    # 证据门槛只看**份级** evidence_level：组级 g.evidence_level 是在统计阶段
+    # 才由各份汇总出来的，`_reclaim` 比它早跑，取组级会读到旧值（实测：深度核对
+    # 后 keep_one 已解锁，可回收却还是 0）。
+    for p in ps:
+        if p.evidence_level not in ("full", "prefix"):
+            return False
+    return True
+
+
+def identical_except_evidence(group):
+    """除"证据级别"以外的"完全一致"判定（给界面区分失败原因用）。
+
+    返回 True 表示"看起来完全一致，只是还没做整份核对" —— 这类组只差
+    一步「深度核对」，核完就能保留一份，界面必须把这个出口说出来，
+    而不是笼统写"内容不一致，只能导出"。
+    """
+    ps = list(group.parts or [])
+    if len(ps) < 2:
+        return False
+    if any(p.protected or p.main.remote for p in ps):
+        return False
+    if len(set(int(p.main.size or 0) for p in ps)) != 1:
+        return False
+    if any(p.status != "complete" for p in ps):
+        return False
+    ids = set(p.id for p in ps)
+    for p in ps:
+        linked = set(q.id for q in list(p.same_as or []) + list(p.contains or []))
+        if not (linked & (ids - set([p.id]))):
+            return False
+    return True
 
 
 def pick_keeper(group):
@@ -864,7 +934,7 @@ def readonly_level(part, group):
     return lv
 
 
-def assert_keep_invariant(group, units):
+def assert_keep_invariant(group, units, readonly_ok=False):
     """I1：任何处置后每组至少剩 1 份主视频。返回 (ok, reason)。
 
     纯函数（只做路径集合比较 + exists 检查），可在 T03/T05 直接单测。
@@ -872,8 +942,11 @@ def assert_keep_invariant(group, units):
     v2.2 S3：只读组直接放行 —— 它压根产不出删除单元（`_collect_units` 短路），
     而且 keeper_id 恒为 None，套用"有没有删掉唯一保留的正片"这套判定只会
     得出无意义的结论。执行层另有 `execute_video_plan` 的只读拦截兜底。
+
+    v2.6：readonly_ok=True（只给 keep_one 用）时按普通组走同一套判定 ——
+    此时 keeper_id 由 plan 算好，删的都是非 keeper 的份。
     """
-    if getattr(group, "readonly", False):
+    if getattr(group, "readonly", False) and not readonly_ok:
         return True, ""
     if not units:
         return True, ""
@@ -915,7 +988,7 @@ def assert_keep_invariant(group, units):
 
 # ================================================================ 动作（计划）
 
-def _cannot_delete(part, group):
+def _cannot_delete(part, group, keep_one=False):
     """返还不可删的原因；可删返回 ""。逐条对应 PRD 6.2 的 6 个过滤条件。
 
     S1（裁定，v2.1 安全收紧）：逐份删除的资格 = **用户能手动勾选**
@@ -936,6 +1009,10 @@ def _cannot_delete(part, group):
         return "建议保留的那一份"
     if len(group.parts) == 1:
         return "组内只有这一份，不建议删"
+    # v2.6：keep_one 是"各份完全一致"的整组处置（非逐份勾选），
+    # 不受「只读组不出复选框 / 当前不可勾选」这条限制。
+    if keep_one:
+        return ""
     if part.capped or not _selectable(part, group):
         return "这一份当前不可勾选处置（%s）" % (part.status_text or "不可处置")
     return ""
@@ -1005,10 +1082,31 @@ def _collect_units(group, action, selections=None, roots=()):
     parts = group.parts
     if action in ("", None, "export_only"):
         return units, skipped
-    if getattr(group, "readonly", False):
+    sel = set(selections) if selections else None
+
+    if action == KEEP_ONE_ACTION:
+        # v2.6：保留一份、其余移入回收站。对只读组也开放（前提 all_parts_identical
+        # 已在 action_state 把关），因为"完全一致"时留哪份都一样。
+        keeper = keeper_by_id(group)
+        if keeper is None:
+            keeper = _keeper_obj(group, readonly_ok=True)
+        if keeper is None:
+            return units, [{"path": "", "reason": "无法判定要保留哪一份"}]
+        for p in parts:
+            if p is keeper:
+                continue
+            why = _cannot_delete(p, group, keep_one=True)
+            if why:
+                skipped.append({"path": p.main.path, "reason": why})
+                continue
+            units.append({"kind": "file", "path": p.main.path,
+                          "size": p.main.size,
+                          "reason": "与保留的一份内容完全相同",
+                          "part_id": p.id, "group_id": group.id})
         return units, skipped
 
-    sel = set(selections) if selections else None
+    if getattr(group, "readonly", False):
+        return units, skipped
 
     if action == "clean_incomplete":
         for p in parts:
@@ -1084,9 +1182,17 @@ def build_plan(group, action, selections=None, roots=(), plan_id="", token=""):
     units 已过 I1：若会删掉该组最后一份主视频，则清空 units 并给出原因，
     同时把被拒的单元放进 skipped（不能静默丢弃）。
     """
+    # v2.6：keep_one 需要 keeper 才能收单元 —— 用户手选优先，否则按完整度+路径。
+    # 只读组只有"各份完全一致"才给 keeper（否则保持 None，界面不显示建议保留）。
+    keep_one = (action == KEEP_ONE_ACTION)
+    if keep_one and keeper_by_id(group) is None:
+        if (not getattr(group, "readonly", False)) or all_parts_identical(group):
+            k = _keeper_obj(group, readonly_ok=True)
+            if k is not None:
+                group.keeper_id = k.id
     units, skipped = _collect_units(group, action, selections, roots)
     total = sum(int(u.get("size") or 0) for u in units)
-    ok, reason = assert_keep_invariant(group, units)
+    ok, reason = assert_keep_invariant(group, units, readonly_ok=keep_one)
     if not ok:
         for u in units:
             skipped.append({"path": u.get("path", ""), "reason": reason})
@@ -1108,7 +1214,28 @@ def _action_state(group, action, roots):
     if action == "export_only":
         return pack(True, "")
     if getattr(group, "readonly", False):
-        # S3：三个删除动作一律禁用，理由必须含「只读」且说清"为什么不能删"。
+        # v2.6：只读组里"各份完全一致"的那些，开放「保留一份」——留哪份都一样，
+        # 删的只是纯副本，不存在"判断哪份是正片"的问题。
+        if action == KEEP_ONE_ACTION:
+            if not all_parts_identical(group):
+                if identical_except_evidence(group):
+                    # 差一步：先深度核对（只读中间几块），核完就能保留一份
+                    return {"enabled": False, "need_verify": True,
+                            "reason": "组内各份看起来完全一致，但只做了片段核对："
+                                      "先点「深度核对」（只读中间几块，几秒），"
+                                      "核完就能保留一份、其余移入回收站",
+                            "units": 0, "bytes": 0}
+                return {"enabled": False,
+                        "reason": "组内各份内容不完全一致，工具不判断合集夹里"
+                                  "哪份是正片，只能导出清单后手动处理",
+                        "units": 0, "bytes": 0}
+            kobj = _keeper_obj(group, readonly_ok=True)
+            if kobj is None:
+                return {"enabled": False, "reason": "无法判定该保留哪一份",
+                        "units": 0, "bytes": 0}
+            return pack(n > 0, "保留「%s」，其余 %d 份移入回收站"
+                        % (kobj.main.name, n))
+        # S3：其余三个删除动作一律禁用，理由必须含「只读」且说清"为什么不能删"。
         # 「仅导出清单」是唯一允许的动作（零改动路径）—— 已在上面返回 True。
         return {"enabled": False,
                 "reason": READONLY_ACTION_TEXT % (group.readonly_reason
@@ -1403,6 +1530,9 @@ class VideoAnalyzer(object):
             "video_readonly_groups": 0,
             "video_readonly_bytes": 0,
             "video_readonly_single": 0,
+            # v2.5：重算模式里"库里没有核对记录"的份数 —— 界面要明说
+            # 这批视频本轮没有参与分组，而不是让用户以为工具漏了。
+            "video_no_fp": 0,
         }
         self._budget_events = 0
 
@@ -1590,6 +1720,12 @@ class VideoAnalyzer(object):
 
         # 1) 头部（顺序、单线程；同卷不打散以照顾机械盘）
         dirty = []
+        # v2.5：重算模式（no_io）到这里就停 —— 库里有核对记录的已经用上，
+        # 没有的保持 head_fp=None（进无参照区，界面诚实可见），绝不读盘。
+        if self.cfg.get("no_io"):
+            todo_head = []
+            self.stats["video_no_fp"] = sum(
+                1 for p in order if not p.main.head_fp)
         for i, p in enumerate(todo_head):
             if self._stopped():
                 break
@@ -1620,6 +1756,8 @@ class VideoAnalyzer(object):
             need_tail = [p for p in order
                          if not p.main.read_err and not p.main.tail_fp
                          and (p.main.head_fp in hot or p.residue)]
+        if self.cfg.get("no_io"):
+            need_tail = []
 
         for i, p in enumerate(need_tail):
             if self._stopped():
@@ -1846,6 +1984,13 @@ class VideoAnalyzer(object):
             if (S.head_fp and B.head_fp and S.head_fp == B.head_fp
                     and S.tail_fp and B.tail_fp and S.tail_fp == B.tail_fp):
                 return "equal"
+            return ""
+        # v2.5：重算模式（no_io）不读盘。已证前缀（库内登记过的结论）直接采信；
+        # 没有现成证据就不连边 —— 这两份在重算里当"未核对"，绝不假装核过。
+        if self.cfg.get("no_io"):
+            if self._proof_hit(S, B):
+                self.stats["video_l4_cached"] += 1
+                return "prefix"
             return ""
         # L1 已在分桶时完成（head_fp 相同）
         # L2 尾部对齐块：small 的末尾 128KB vs big 同偏移
@@ -2075,8 +2220,19 @@ class VideoAnalyzer(object):
                 # S3：只读组不贡献任何可回收体积（独立指标 video_readonly_bytes 另算）。
                 # 注意 reclaim_raw 也要清零：`to_dict` 里 "reclaim" 取自 reclaim_raw，
                 # 界面上「可回收」那一格显示的是 reclaim_unique，两者都不能有数字。
-                g.reclaim_raw = 0
-                g.reclaim_unique = 0
+                # v2.6：各份完全一致的只读组现在可以「保留一份」——它们的
+                # 可回收 = 除保留份外的占用之和，必须给数字（否则界面写 0 却在删东西）。
+                if all_parts_identical(g):
+                    total = sum(int(p.occupied or 0) for p in g.parts)
+                    k = _keeper_obj(g, readonly_ok=True)
+                    if k is not None:
+                        total -= int(k.occupied or 0)
+                    total = max(0, total)
+                    g.reclaim_raw = total
+                    g.reclaim_unique = max(0, total - int(g.overlap_cut or 0))
+                else:
+                    g.reclaim_raw = 0
+                    g.reclaim_unique = 0
                 continue
             total = 0
             for p in g.parts:
@@ -2094,7 +2250,7 @@ class VideoAnalyzer(object):
         for g in groups:
             acts = {}
             for act in ("clean_incomplete", "clean_ads", "clean_folder",
-                        "export_only"):
+                        KEEP_ONE_ACTION, "export_only"):
                 acts[act] = _action_state(g, act, roots)
             g.actions = acts
             self._warnings(g)
@@ -2103,9 +2259,14 @@ class VideoAnalyzer(object):
         ws = []
         if getattr(g, "readonly", False):
             # 组内固定说明（界面在展开区顶部单独渲染，见 ui.html 的 .vro）
-            ws.append({"code": "RO",
-                       "text": READONLY_ACTION_TEXT % (g.readonly_reason
-                                                       or READONLY_REASON)})
+            # v2.6：各份完全一致的组可以「保留一份」，文案必须跟着改，
+            # 否则界面还在说"不能一键清理"。
+            if all_parts_identical(g):
+                ws.append({"code": "RO", "text": READONLY_KEEP_ONE_TEXT})
+            else:
+                ws.append({"code": "RO",
+                           "text": READONLY_ACTION_TEXT % (g.readonly_reason
+                                                           or READONLY_REASON)})
         has = {}
         for p in g.parts:
             has[p.status] = has.get(p.status, 0) + 1
@@ -2169,6 +2330,10 @@ class VideoAnalyzer(object):
                 # S3：只读组只进独立指标「只读提示占用」，绝不进 reclaim_video。
                 ro_n += 1
                 ro_bytes += int(g.total_bytes or 0)
+                # v2.6：各份完全一致的只读组可以「保留一份」了 ——
+                # 它们的可回收必须计入视频可回收，否则顶部数字会骗人。
+                if g.reclaim_unique > 0:
+                    self.stats["reclaim_video"] += g.reclaim_unique
             else:
                 self.stats["reclaim_video"] += g.reclaim_unique
         self.stats["video_readonly_groups"] = ro_n

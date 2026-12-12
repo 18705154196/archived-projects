@@ -14,7 +14,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _locked(fn):
@@ -79,6 +79,16 @@ CREATE TABLE IF NOT EXISTS exeinfo (
     is_pkg   INTEGER DEFAULT 0,
     PRIMARY KEY(serial, path)
 );
+
+-- v2.4：目录名册。files 表只记得住"有文件的目录"，空目录（以及只含子目录
+-- 的目录）会整个消失。少了它们，"用扫描记录重算"算出来的目录签名就跟真扫
+-- 不一致 —— 实测同一份数据实扫 314 组、重算 467 组，那 153 组是假的。
+CREATE TABLE IF NOT EXISTS dirs (
+    serial TEXT NOT NULL,
+    path   TEXT NOT NULL,
+    PRIMARY KEY(serial, path)
+);
+CREATE INDEX IF NOT EXISTS idx_dirs_serial ON dirs(serial);
 
 CREATE TABLE IF NOT EXISTS actions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -207,6 +217,90 @@ class Library(object):
         return cur.rowcount
 
     @_locked
+    def mark_missing_paths(self, paths):
+        """v2.5 执行后同步：把已删除文件的记录标 missing（保留历史核对结果）。
+
+        **v2.10 改成单趟**：旧实现逐条
+        `UPDATE ... WHERE REPLACE(LOWER(path),'/','\\')=?` —— 列上套了函数，
+        唯一索引（serial,path）根本用不上，**每条 UPDATE 都全表扫 80 万行**。
+        全选删除 5.9 万个文件时就是 5.9万 × 80万 次函数求值：
+        2026-12-12 用户实测，删完后「执行后同步」卡了 40 分钟还没完，
+        页面轮询全被 st.lock 挡住，看起来就是"卡死"。
+
+        现在把规范化后的键塞进临时表，用**一条** UPDATE 扫一遍整表，
+        每行只做一次函数求值 + 一次主键探测。5.9 万路径实测 1~2 秒。
+        """
+        keys = set()
+        for p in paths or []:
+            key = os.path.normcase(p or "").replace("/", "\\")
+            if key:
+                keys.add(key)
+        if not keys:
+            return 0
+        self.con.execute("CREATE TEMP TABLE IF NOT EXISTS _gone("
+                         "path TEXT PRIMARY KEY)")
+        self.con.execute("DELETE FROM _gone")
+        self.con.executemany("INSERT OR IGNORE INTO _gone(path) VALUES(?)",
+                             ((k,) for k in keys))
+        cur = self.con.execute(
+            "UPDATE files SET missing=1 WHERE missing=0 "
+            "AND REPLACE(LOWER(path),'/', '\\') IN (SELECT path FROM _gone)")
+        return cur.rowcount
+
+    @_locked
+    def mark_missing_under(self, dirs):
+        """v2.5 执行后同步：整夹删除时，夹下所有文件记录标 missing。
+
+        前缀匹配用范围比较（>= key\\ AND < key\\+上界），不用 LIKE ——
+        SQLite 的 ESCAPE 在"路径分隔符+通配符转义"这种序列上行为不可靠，
+        实测会把 `\\_` 解码错位；范围比较是纯字节序，天然精确。
+
+        v2.10：同样从"每个目录一条 UPDATE（各自全表扫）"改成单趟 ——
+        一条 UPDATE 里对临时表做 EXISTS 探测，整表只扫一遍。
+        """
+        rng = []
+        for d in dirs or []:
+            key = os.path.normcase(d or "").replace("/", "\\").rstrip("\\")
+            if not key:
+                continue
+            rng.append((key, key + "\\", key + "\\" + chr(0x10FFFF)))
+        if not rng:
+            return 0
+        self.con.execute("CREATE TEMP TABLE IF NOT EXISTS _gone_dir("
+                         "key TEXT PRIMARY KEY, lo TEXT, hi TEXT)")
+        self.con.execute("DELETE FROM _gone_dir")
+        self.con.executemany(
+            "INSERT OR IGNORE INTO _gone_dir(key,lo,hi) VALUES(?,?,?)", rng)
+        cur = self.con.execute(
+            "UPDATE files SET missing=1 WHERE missing=0 AND EXISTS ("
+            "  SELECT 1 FROM _gone_dir"
+            "   WHERE REPLACE(LOWER(files.path),'/', '\\') >= lo"
+            "     AND REPLACE(LOWER(files.path),'/', '\\') < hi)")
+        return cur.rowcount
+
+    @_locked
+    def remove_dirs(self, dirs):
+        """v2.5 执行后同步：目录清单里摘掉已删除的目录（精确 + 前缀范围）。
+
+        dirs 表是重算目录签名的依据；不清的话，下次"用扫描记录重算"会把
+        已经删掉的文件夹再报一遍。
+        """
+        n = 0
+        for d in dirs or []:
+            key = os.path.normcase(d or "").replace("/", "\\").rstrip("\\")
+            if not key:
+                continue
+            lo = key + "\\"
+            hi = key + "\\" + chr(0x10FFFF)
+            cur = self.con.execute(
+                "DELETE FROM dirs WHERE "
+                "REPLACE(LOWER(path),'/', '\\')=? "
+                "OR (REPLACE(LOWER(path),'/', '\\') >= ? "
+                "AND REPLACE(LOWER(path),'/', '\\') < ?)", (key, lo, hi))
+            n += cur.rowcount
+        return n
+
+    @_locked
     def commit(self):
         self.con.commit()
 
@@ -219,6 +313,45 @@ class Library(object):
         v = self.con.execute("SELECT COUNT(*) n FROM volumes").fetchone()
         return {"files": r["n"], "bytes": r["s"], "missing": r["m"],
                 "volumes": v["n"]}
+
+    @_locked
+    def iter_scan_rows(self):
+        """v2.4：按行导出重建所需字段（不含 missing）。
+
+        不返回 list：80 万行 × dict 起步就是几百 MB，本机实测单条 tuple 迭代
+        整个表只要 0.4 秒，没必要为了"整齐"把内存吃满。
+        """
+        return self.con.execute(
+            """SELECT serial, path, name, ext, size, mtime, inode, nlink,
+                      COALESCE(sample_hash,''), COALESCE(full_hash,'')
+               FROM files WHERE missing=0""")
+
+    @_locked
+    def put_dirs(self, serial, paths):
+        """登记目录名册（v2.4）。先清空本卷旧名册再整批写入。"""
+        self.con.execute("DELETE FROM dirs WHERE serial=?", (serial,))
+        if paths:
+            self.con.executemany(
+                "INSERT OR IGNORE INTO dirs(serial,path) VALUES(?,?)",
+                ((serial, p) for p in paths))
+
+    @_locked
+    def iter_dirs(self):
+        return self.con.execute("SELECT serial, path FROM dirs")
+
+    @_locked
+    def dir_count(self, serial=None):
+        if serial:
+            return self.con.execute(
+                "SELECT COUNT(*) FROM dirs WHERE serial=?",
+                (serial,)).fetchone()[0]
+        return self.con.execute("SELECT COUNT(*) FROM dirs").fetchone()[0]
+
+    @_locked
+    def vol_labels(self):
+        rows = self.con.execute("SELECT serial, label, drive FROM volumes")
+        return {r["serial"]: (r["label"] or "", r["drive"] or "")
+                for r in rows}
 
     # ------------------------------------------------------------ exe 版本资源
 

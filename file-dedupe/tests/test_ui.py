@@ -173,9 +173,12 @@ def u1_u2_defaults(ui):
              (opts[0][0] if opts else None))
         R.eq("U2 下拉里没有 selected（默认取第一项）", [],
              [o[0] for o in opts if "selected" in o[1]])
-        R.eq("U2 四个动作齐全且顺序稳定",
-             ["export_only", "clean_incomplete", "clean_ads", "clean_folder"],
-             [o[0] for o in opts])
+    # v2.6 契约变更：新增 keep_one（只读组里各份完全一致的组可「保留一份」），
+    # 位置固定在 export_only 之后 —— 默认动作仍是 export_only，顺序必须稳定。
+    R.eq("U2 五个动作齐全且顺序稳定",
+         ["export_only", "keep_one", "clean_incomplete", "clean_ads",
+          "clean_folder"],
+         [o[0] for o in opts])
     R.is_true("U2 export_only 的界面文案说明是零改动路径",
               bool(re.search(r"仅导出清单|只导出|导出清单", ui)))
 
@@ -344,9 +347,22 @@ def u7_readonly_badge(ui, groups):
         R.is_true("U7 组 %s：标题以「[只读]」开头（界面直接显示该标题）" % gid,
                   (g.get("title") or "").startswith("[只读]"),
                   "title=%r" % (g.get("title"),))
-        R.eq("U7 组 %s：reclaim 为 0（界面上只能是 —）" % gid,
-             0, g.get("reclaim"))
-        R.eq("U7 组 %s：reclaim_unique 为 0" % gid, 0, g.get("reclaim_unique"))
+        # v2.6 契约变更：只读组的可回收分两档 ——
+        #   各份完全一致（actions.keep_one.enabled）→ 有可回收数字，可「保留一份」；
+        #   否则 → 必须为 0（界面上只能显示 —）。
+        _ko = bool(((g.get("actions") or {}).get("keep_one") or {})
+                   .get("enabled"))
+        if _ko:
+            R.is_true("U7 组 %s：可保留一份 → 可回收必须 > 0" % gid,
+                      int(g.get("reclaim") or 0) > 0,
+                      "reclaim=%r" % (g.get("reclaim"),))
+            R.is_true("U7 组 %s：reclaim_unique 与 reclaim 同向" % gid,
+                      int(g.get("reclaim_unique") or 0) >= 0)
+        else:
+            R.eq("U7 组 %s：不可处置 → reclaim 为 0（界面上只能是 —）" % gid,
+                 0, g.get("reclaim"))
+            R.eq("U7 组 %s：reclaim_unique 为 0" % gid, 0,
+                 g.get("reclaim_unique"))
         R.is_true("U7 组 %s：readonly_reason 非空（展开区提示的唯一来源）" % gid,
                   bool((g.get("readonly_reason") or "").strip()),
                   "readonly_reason=%r" % (g.get("readonly_reason"),))
@@ -541,8 +557,14 @@ def u11_copy_ban_readonly(ui, body):
     text = text.replace("head_fp", "").replace("tail_fp", "")
     R.eq("U11 含只读组的 kind=videos JSON 不得出现附录 B 禁用词",
          [], banned_hits(text))
-    R.contains("U11 只读组的说明必须说清「不提供一键清理」（给用户可操作结论）",
-               "不提供一键清理", ui)
+    # v2.6 契约变更：只读组说明分两档 ——
+    #   各份完全一致 → 可「保留一份」（仍不提供"整组一键清理"合集夹）；
+    #   不一致 → 明确"不提供一键清理 / 不能一键清理"。
+    # 两档都必须给出可操作结论，不能只说"参考"。
+    R.is_true("U11 只读组的说明必须给出可操作结论（保留一份 或 不能一键清理）",
+              ("保留一份" in ui)
+              and ("不提供一键清理" in ui or "不能一键清理" in ui),
+              "keep_one 文案/只读说明缺失")
     for g in (body or {}).get("items") or []:
         if not g.get("readonly"):
             continue

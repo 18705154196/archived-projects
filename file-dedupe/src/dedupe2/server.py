@@ -45,12 +45,25 @@ class AppState(object):
         self.lock = threading.Lock()
         self.thread = None
         self.busy = False
+        self.refresh_running = False
+        self.refresh_prog = {"done": 0, "total": 0}
+        self.refresh_last = None
+        # v2.10：执行阶段与「执行后同步」都带上进度。
+        # 以前 /api/execute 在请求线程里同步跑完"删文件 + 同步结果集"，
+        # 全选 5.7 万组时同步那段（每条路径全表扫 80 万行）能卡 40 分钟，
+        # 页面既看不到进度、也拿不到 /api/state —— 现象就是"点了没反应"。
+        self.exec_prog = {"running": False, "done": 0, "total": 0,
+                          "groups": 0, "deleted": 0, "failed": 0}
+        self.sync_running = False
+        self.sync_prog = {"done": 0, "total": 0, "stage": ""}
+        self.sync_last = None
         self.result = {"files": [], "dirs": [], "progs": [], "video": None,
                        "stats": {}}
         self.roots = []
         self.last_cfg = {}
         self.close_req = False
         self.result_seq = 0
+        self.rb_cache = None     # 「用扫描记录重算」的可用性（启动时算一次）
         # v2.1 两段式处置：preview 发 token → execute 凭 token 执行（ARCH §5.2/5.3）
         self.video_plans = {}       # plan_id -> {ts, token, action, plans, used}
         self.video_plan_seq = 0
@@ -60,7 +73,13 @@ class AppState(object):
         self.logs.append(line)
         if len(self.logs) > 400:
             self.logs = self.logs[-400:]
-        print(line, flush=True)
+        # 写控制台只是"顺便"。--windowed 包里 stdout 可能不存在；
+        # 从管道启动时管道一关就抛 OSError(22) —— 这些都**不能**中断扫描，
+        # 实测过一次：管道关闭把重算整段掀翻（日志报 "视频归集失败"）。
+        try:
+            print(line, flush=True)
+        except Exception:
+            pass
 
 
 STATE = None
@@ -89,6 +108,7 @@ def _file_dict(f):
         "path": f.path, "name": f.name, "ext": f.ext, "size": f.size,
         "mtime": f.mtime, "kind": f.kind, "vol": f.vol or "",
         "danger": f.danger, "zero": f.zero,
+        "prog": getattr(f, "prog", "") or "",
     }
 
 
@@ -137,65 +157,80 @@ def run_scan(st, roots, cfg):
             video_opts=_video_opts(cfg),
             skip_app_resources=bool(cfg.get("skip_app_resources", True)),
         )
-        out = {
-            "stats": res.stats,
-            "files": [],
-            "dirs": [],
-            "progs": res.prog_groups,
-            "video": None,
-        }
-        for g in res.file_groups:
-            out["files"].append({
-                "key": g["key"], "size": g["size"],
-                "size_h": util.human_size(g["size"]),
-                "count": len(g["files"]), "kind": g["kind"],
-                "danger": g["danger"], "zero": g["zero"],
-                "in_prog": g.get("in_prog", ""),
-                "reclaim": g["reclaim"],
-                "reclaim_h": util.human_size(g["reclaim"]),
-                "files": [_file_dict(f) for f in g["files"]],
-            })
-        for g in res.dir_groups:
-            out["dirs"].append({
-                "sig": g["sig"], "size": g["size"],
-                "size_h": util.human_size(g["size"]),
-                "files": g["files"], "copies": g["copies"],
-                "covered": g.get("covered", 0),
-                "prog": g.get("prog", ""), "is_prog": g.get("is_prog"),
-                "is_pkg": g.get("is_pkg"), "danger": g.get("danger"),
-                "in_prog": g.get("in_prog", ""),
-                "reclaim": g["reclaim"],
-                "reclaim_h": util.human_size(g["reclaim"]),
-                "dirs": g["dirs"],
-            })
-        # ---- 视频归集（v2.1）
-        # "groups" 是给前端的成品字典；"_groups"/"_analyzer" 等是本进程内的活
-        # 对象（预览/执行/深度校验要用），**绝不序列化出去**（ARCH §5.1）。
-        # "stats" 直接指向 out["stats"] 同一个 dict：/api/state 与
-        # /api/result 因此天然是同一份统计（团队约束）。
-        vres = res.video or {}
-        out["video"] = {
-            "groups": list(vres.get("groups") or []),
-            "multi_main": list(vres.get("multi_main") or []),
-            "_groups": list(vres.get("_groups") or []),
-            "_analyzer": vres.get("_analyzer"),
-            "_dir_groups": res.dir_groups,
-            "_file_groups": res.file_groups,
-            "stats": out["stats"],
-        }
-        with st.lock:
-            st.result = out
-            st.result_seq += 1
-        st.log("完成：文件 %d 组 / 目录 %d 组 / 程序 %d 组 / 视频 %d 组"
-               % (len(out["files"]), len(out["dirs"]), len(out["progs"]),
-                  len((out.get("video") or {}).get("groups") or [])))
+        _pack_result(st, res)
     except Exception:
         st.log("扫描出错：\n" + traceback.format_exc())
     finally:
         st.busy = False
+        st.rb_cache = None      # 目录名册/指纹刚变过，重算可用性要重查
+
+
+def _pack_result(st, res):
+    """把 ScanResult 摊成前端要的结构（扫描与重算共用）。"""
+    out = {
+        "stats": res.stats,
+        "files": [],
+        "dirs": [],
+        "progs": res.prog_groups,
+        "video": None,
+    }
+    for g in res.file_groups:
+        out["files"].append({
+            "key": g["key"], "size": g["size"],
+            "size_h": util.human_size(g["size"]),
+            "count": len(g["files"]), "kind": g["kind"],
+            "danger": g["danger"], "zero": g["zero"],
+            "in_prog": g.get("in_prog", ""),
+            # v2.8：程序内重复从「重复文件」页移到「程序安装」页，
+            # 前端按这两个字段分三档（混合 / 同程序内 / 跨程序）。
+            "prog_names": list(g.get("prog_names") or []),
+            "prog_all": bool(g.get("prog_all")),
+            # v2.6：建议保留的那一份（智能规则）；前端据它显示"保留"标记，
+            # 用户可在界面上改选，改选结果随执行请求回传给后端。
+            "keeper": g.get("keeper", ""),
+            "reclaim": g["reclaim"],
+            "reclaim_h": util.human_size(g["reclaim"]),
+            "files": [_file_dict(f) for f in g["files"]],
+        })
+    for g in res.dir_groups:
+        out["dirs"].append({
+            "sig": g["sig"], "size": g["size"],
+            "size_h": util.human_size(g["size"]),
+            "files": g["files"], "copies": g["copies"],
+            "covered": g.get("covered", 0),
+            "prog": g.get("prog", ""), "is_prog": g.get("is_prog"),
+            "is_pkg": g.get("is_pkg"), "danger": g.get("danger"),
+            "in_prog": g.get("in_prog", ""),
+            "reclaim": g["reclaim"],
+            "reclaim_h": util.human_size(g["reclaim"]),
+            "dirs": g["dirs"],
+        })
+    # ---- 视频归集（v2.1）
+    # "groups" 是给前端的成品字典；"_groups"/"_analyzer" 等是本进程内的活
+    # 对象（预览/执行/深度校验要用），**绝不序列化出去**（ARCH §5.1）。
+    # "stats" 直接指向 out["stats"] 同一个 dict：/api/state 与
+    # /api/result 因此天然是同一份统计（团队约束）。
+    vres = res.video or {}
+    out["video"] = {
+        "groups": list(vres.get("groups") or []),
+        "multi_main": list(vres.get("multi_main") or []),
+        "_groups": list(vres.get("_groups") or []),
+        "_analyzer": vres.get("_analyzer"),
+        "_dir_groups": res.dir_groups,
+        "_file_groups": res.file_groups,
+        "stats": out["stats"],
+    }
+    with st.lock:
+        st.result = out
+        st.result_seq += 1
+    st.log("完成：文件 %d 组 / 目录 %d 组 / 程序 %d 组 / 视频 %d 组"
+           % (len(out["files"]), len(out["dirs"]), len(out["progs"]),
+              len((out.get("video") or {}).get("groups") or [])))
 
 
 def start_scan(st, roots, cfg):
+    if getattr(st, "sync_running", False):
+        return False, "上一次执行正在同步结果集，等它结束（几秒）再扫描"
     with st.lock:
         if st.busy:
             return False, "正在扫描中"
@@ -205,6 +240,14 @@ def start_scan(st, roots, cfg):
         st.result = {"files": [], "dirs": [], "progs": [], "video": None,
                      "stats": {}}
         st.video_plans = {}
+    # v2.4：记下这次的扫描范围。换版后靠它"用扫描记录重算"，不用重扫两小时。
+    try:
+        st.lib.set_meta("last_roots", json.dumps(roots, ensure_ascii=False))
+        st.lib.set_meta("last_cfg", json.dumps(cfg, ensure_ascii=False))
+        st.lib.set_meta("last_scan_ts", str(int(time.time())))
+        st.lib.commit()
+    except Exception:
+        pass
     st.scanner.reset()
     t = threading.Thread(target=run_scan, args=(st, roots, cfg))
     t.daemon = True
@@ -213,10 +256,104 @@ def start_scan(st, roots, cfg):
     return True, "已开始"
 
 
+def rebuild_info(st):
+    """「能不能用上次的扫描记录重算」的判据。
+
+    全盘扫描在 4TB 机械盘上要两个多小时。改了一版识别规则就让用户重扫，
+    没人受得了 —— 指纹已经落库，目录名册也在，重算只要几十秒。
+    """
+    if st.rb_cache is not None:
+        return st.rb_cache
+    info = {"ok": False, "roots": [], "ts": "", "files": 0, "dirs": 0,
+            "dirs_exact": False}
+    try:
+        raw = st.lib.get_meta("last_roots")
+        roots = json.loads(raw) if raw else []
+        if not isinstance(roots, list):
+            roots = []
+        db = st.lib.stats()
+        ts = st.lib.get_meta("last_scan_ts")
+        if not roots:
+            # v2.3 及更早的库没记扫描范围（那时还没有重算这条路）。
+            # 按库里涉及的盘符推断一个等价范围 —— 用户换版本上来就能直接用，
+            # 不用为了"能重算"先白扫一遍。范围会原样显示在确认框里。
+            vols = st.lib.all_volumes()
+            roots = [v["drive"] + "\\" for v in vols if v.get("drive")]
+            if roots:
+                info["inferred"] = True
+        info.update({
+            "roots": roots,
+            "ts": util.human_time(float(ts)) if ts else "",
+            "files": int(db.get("files") or 0),
+            "dirs": int(st.lib.dir_count()),
+        })
+        info["dirs_exact"] = info["dirs"] > 0
+        info["ok"] = bool(roots) and info["files"] > 0
+        if info.get("inferred"):
+            info["note"] = ("旧版库没记扫描范围，按库里涉及的盘符推断：%s"
+                            % "、".join(roots))
+        elif not info["dirs_exact"]:
+            # v2.3 的库没有目录名册：能重算，但空目录信息缺失，
+            # 「重复文件夹」会比实扫略多。第一次新扫描后自动补齐。
+            info["note"] = "这个库里没有目录名册（旧版扫描留下的），文件夹判定会略宽"
+    except Exception:
+        pass
+    st.rb_cache = info
+    return info
+
+
+def run_rebuild(st, cfg):
+    try:
+        roots = list(rebuild_info(st).get("roots") or [])
+        st.log("用扫描记录重算（不读盘）：%d 个根" % len(roots))
+        # v2.5：视频归集也进重算 —— 强制 no_io，只用库内已核对的记录离线
+        # 分组；库里没核过的视频保持"未核对"（进无参照），绝不读盘。
+        vopts = _video_opts(cfg)
+        vopts["no_io"] = True
+        res = st.scanner.rebuild(
+            roots=roots,
+            min_size=int(cfg.get("min_size", 1024)),
+            do_dirs=bool(cfg.get("do_dirs", True)),
+            dir_min_files=int(cfg.get("dir_min_files", 3)),
+            dir_min_bytes=int(cfg.get("dir_min_bytes", 32 * 1024)),
+            collect_programs=bool(cfg.get("programs", True)),
+            skip_app_resources=bool(cfg.get("skip_app_resources", True)),
+            video_opts=vopts,
+        )
+        _pack_result(st, res)
+    except Exception:
+        st.log("重算出错：\n" + traceback.format_exc())
+    finally:
+        st.busy = False
+
+
+def start_rebuild(st, cfg):
+    if getattr(st, "sync_running", False):
+        return False, "上一次执行正在同步结果集，等它结束（几秒）再重算"
+    with st.lock:
+        if st.busy:
+            return False, "正在扫描中"
+        info = rebuild_info(st)
+        if not info.get("ok"):
+            return False, "库里没有可重算的扫描记录"
+        st.busy = True
+        st.roots = list(info.get("roots") or [])
+        st.last_cfg = cfg
+        st.result = {"files": [], "dirs": [], "progs": [], "video": None,
+                     "stats": {}}
+        st.video_plans = {}
+    st.scanner.reset()
+    t = threading.Thread(target=run_rebuild, args=(st, cfg))
+    t.daemon = True
+    t.start()
+    st.thread = t
+    return True, "开始重算"
+
+
 # ---------------------------------------------------------------- HTTP
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "FileDedupe/2.3"
+    server_version = "FileDedupe/2.10"
 
     def log_message(self, fmt, *args):
         pass
@@ -273,12 +410,29 @@ class Handler(BaseHTTPRequestHandler):
                     stats = st.result.get("stats", {})
                     n = {k: len(st.result.get(k, []))
                          for k in ("files", "dirs", "progs")}
+                    # v2.8：这些文件组落在程序目录内，界面把它们从「重复文件」
+                    # 那一栏摘出去、归到「程序安装」页（用户要求分类处理）
+                    n["prog_files"] = int(stats.get("inprog_groups") or 0)
                     n["videos"] = len(
                         (st.result.get("video") or {}).get("groups") or [])
                     seq = st.result_seq
                 self._json({"busy": busy, "progress": prog, "stats": stats,
                             "counts": n, "logs": st.logs[-40:], "seq": seq,
-                            "db": st.lib.stats(), "db_path": st.db_path})
+                            "db": st.lib.stats(), "db_path": st.db_path,
+                            "rebuild": rebuild_info(st),
+                            # v2.10：执行 / 执行后同步的进度（全选时唯一能看出
+                            # "还在动"的地方）
+                            "exec": dict(st.exec_prog),
+                            "sync": {"running": st.sync_running,
+                                     "stage": st.sync_prog.get("stage", ""),
+                                     "done": st.sync_prog.get("done", 0),
+                                     "total": st.sync_prog.get("total", 0),
+                                     "last": st.sync_last},
+                            "refresh": {
+                                "running": st.refresh_running,
+                                "done": st.refresh_prog.get("done", 0),
+                                "total": st.refresh_prog.get("total", 0),
+                                "last": st.refresh_last}})
                 return
             if p == "/api/result":
                 kind = (q.get("kind") or ["files"])[0]
@@ -377,6 +531,14 @@ class Handler(BaseHTTPRequestHandler):
                 st.scanner.stop()
                 self._json({"ok": True})
                 return
+            if p == "/api/rebuild":
+                ok, msg = start_rebuild(st, body.get("cfg") or {})
+                self._json({"ok": ok, "msg": msg})
+                return
+            if p == "/api/refresh":
+                ok, msg = start_refresh(st)
+                self._json({"ok": ok, "msg": msg})
+                return
             if p == "/api/execute":
                 r = self._execute(st, body)
                 if isinstance(r, tuple):
@@ -410,6 +572,14 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": traceback.format_exc()}, 500)
 
     def _execute(self, st, body):
+        if st.busy:
+            return ({"ok": False,
+                     "error": "正在扫描/重算/刷新核对中，请等它结束再执行"},
+                    409)
+        if getattr(st, "sync_running", False):
+            return ({"ok": False,
+                     "error": "上一次执行正在同步结果集（只剩收尾，通常几秒），"
+                              "稍等一下再点「执行去重」"}, 409)
         kind = body.get("kind", "files")
         # ---- 坑 2（双端防御之一）：视频组绝不能落到这里。
         # 下面的 else 分支会把任何未知 kind 当"文件组"处理，走 v2.0 的
@@ -420,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
                                            "（此处会按“留一份删其余”处理主视频，"
                                            "已阻止）"}, 400)
         idxs = body.get("indexes") or []
-        mode = body.get("mode", "keep_newest")
+        mode = body.get("mode") or "keep_smart"
         dry = bool(body.get("dry_run", True))
         with st.lock:
             items = st.result.get(kind, [])
@@ -437,48 +607,596 @@ class Handler(BaseHTTPRequestHandler):
                         })
                 k = "dir"
             elif kind == "progs":
-                # 程序组 = 同一程序的多个安装目录。
-                # 关键：只处理「内容完全相同」的那几份 —— 同一程序的不同版本
-                # 各自有价值，绝不能因为"同名"就删掉另一版本。
+                # 程序组 = 同一程序的多个安装位置。
+                # 三条硬规则（v2.4）：
+                #   1. 只处理「内容完全相同」的那几份 —— 同一程序的不同版本
+                #      各自有价值，绝不能因为"同名"就删掉另一版本；
+                #   2. 系统组件（Windows 自带 exe 共用同一产品名）一份都不动；
+                #   3. 安装包内部的组件不动 —— 删了以后安装包就装不完整了。
                 groups = []
+                blocked = []
                 for i in idxs:
                     if not (0 <= i < len(items)):
                         continue
                     g = items[i]
+                    if g.get("kind") == "generic":
+                        blocked.append("%s 是系统自带组件，不在清理范围"
+                                       % g.get("name", ""))
+                        continue
+                    if g.get("mirror"):
+                        blocked.append("%s 的位置在安装包内部" % g.get("name", ""))
+                        continue
                     sizes = {it["dir"]: it.get("size", 0)
                              for it in g.get("items", [])}
                     sets = [s for s in (g.get("identical_sets") or [])
                             if len(s) >= 2]
-                    if sets:
-                        for s in sets:
-                            groups.append({
-                                "sig": g.get("key", ""),
-                                "dirs": [{"path": p, "size": sizes.get(p, 0)}
-                                         for p in s],
-                            })
-                    else:
-                        # 一份都不完全相同：按用户意愿整组处理（会有明确提示）
+                    if not sets:
+                        if (g.get("identical_all") or []):
+                            blocked.append(
+                                "%s 里内容相同的那几份是软件自带的运行环境或"
+                                "安装包内文件，动了会坏，不在清理范围"
+                                % g.get("name", ""))
+                        else:
+                            blocked.append("%s 的各份内容不一致，不能按同名清理"
+                                           % g.get("name", ""))
+                        continue
+                    for s in sets:
                         groups.append({
                             "sig": g.get("key", ""),
-                            "dirs": [{"path": it["dir"],
-                                      "size": it.get("size", 0)}
-                                     for it in g.get("items", [])],
+                            "dirs": [{"path": p, "size": sizes.get(p, 0)}
+                                     for p in s],
                         })
+                if blocked and not groups:
+                    return ({"ok": False,
+                             "error": "；".join(blocked[:5])}, 400)
                 k = "dir"
             else:
                 groups = []
+                keeps = body.get("keeps") or {}
                 for i in idxs:
                     if 0 <= i < len(items):
                         g = items[i]
+                        paths = set(f["path"] for f in g["files"])
+                        # v2.6：用户在哪份点过「保留」，就留那份；没点则留空，
+                        # 由执行层按保留策略（智能/最短/最新/最早）自己挑。
+                        kp = keeps.get(g["key"]) or ""
+                        if kp not in paths:
+                            kp = ""
                         groups.append({
-                            "key": g["key"],
+                            "key": g["key"], "keep_path": kp,
                             "files": [{"path": f["path"], "size": f["size"],
-                                       "mtime": f["mtime"]}
+                                       "mtime": f["mtime"],
+                                       "prog": f.get("prog", "")}
                                       for f in g["files"]],
                         })
                 k = "file"
-        return st.executor.execute(groups, kind=k, mode=mode, dry_run=dry,
-                                   roots=st.roots)
+        # v2.10：执行阶段进度（全选 5.7 万组要跑一个多小时，界面得看得见）
+        if not isinstance(getattr(st, "exec_prog", None), dict):
+            st.exec_prog = {"running": False, "done": 0, "total": 0}
+
+        def _prog(done, total):
+            st.exec_prog["done"] = int(done)
+            st.exec_prog["total"] = int(total)
+
+        r = st.executor.execute(groups, kind=k, mode=mode, dry_run=dry,
+                                roots=st.roots, progress=_prog)
+        st.exec_prog["running"] = False
+        if not dry:
+            ok_n = err_n = 0
+            for g in r.get("results") or []:
+                for a in g.get("actions") or []:
+                    if a.get("result") == "ok":
+                        ok_n += 1
+                    elif a.get("result") == "error":
+                        err_n += 1
+            st.log("执行完成：%d 组 / 成功 %d 个 / 失败 %d 个 / 回收 %s"
+                   % (len(groups), ok_n, err_n,
+                      util.human_size(r.get("reclaimed") or 0)))
+            # v2.10：同步丢到后台线程 —— 全选时这一步以前会把请求线程和
+            # st.lock 一起占住几十分钟，界面看起来就是卡死。
+            if _start_sync(st, kind, idxs, r):
+                r["syncing"] = True
+        return r
+
+
+def _norm_lc(p):
+    return os.path.normcase(os.path.abspath(p or "")).replace("/", "\\")
+
+
+def _under_any_dir(lc, dir_keys):
+    for d in dir_keys:
+        if lc == d or lc.startswith(d + "\\"):
+            return True
+    return False
+
+
+def _exists_many(paths, workers=6):
+    """并行存在性核对（v2.10）。返回仍然存在的那些路径。
+
+    全选执行后要核对几万组、十几万条路径；单线程逐条 stat 在机械盘上要跑
+    十几分钟。路径先排序再分片（磁头单向走），然后多线程跑。
+    """
+    todo = sorted(p for p in (paths or []) if p)
+    if not todo:
+        return set()
+    alive = set()
+    n = max(1, min(int(workers or 1), 8, len(todo)))
+    chunk = (len(todo) + n - 1) // n
+    blocks = [todo[i:i + chunk] for i in range(0, len(todo), chunk)]
+    lock = threading.Lock()
+
+    def sweep(block):
+        ok = []
+        for p in block:
+            try:
+                if os.path.exists(util.long_path(p)):
+                    ok.append(p)
+            except OSError:
+                pass
+        with lock:
+            alive.update(ok)
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=n) as ex:
+        list(ex.map(sweep, blocks))
+    return alive
+
+
+def _after_execute(st, kind, idxs, r):
+    """执行去重后的结果集同步（v2.5 起；v2.10 重构为"后台跑、不占锁"）。
+
+    v2.10 之前整个函数泡在 st.lock 里跑完：库标记（旧实现每条路径全表扫
+    80 万行）+ 逐组 stat。全选 5.7 万组时实测卡了 40 分钟以上，期间
+    /api/state、/api/result 全被这把锁挡住 —— 界面停在"执行中"不动，
+    用户只看到硬盘不读了、点什么都没反应（2026-12-12 实际撞到）。
+
+    现在四步：
+      1. 库标记：不占 st.lock（Library 自带锁），且 mark_missing_paths
+         已改单趟 UPDATE；
+      2. 存在性核对：并行跑，也不占锁；
+      3. 结果集：构造**新列表**再整体替换，中间态界面看不到
+         （旧列表在替换前始终完整，不会渲染出"只剩 1 份"的怪组）；
+      4. 进度经 st.sync_prog 上报，界面显示"正在同步 X / Y"。
+    """
+    deleted_files, deleted_dirs = [], []
+    for g in r.get("results") or []:
+        for a in g.get("actions") or []:
+            if a.get("result") != "ok":
+                continue
+            src = a.get("src") or ""
+            if not src:
+                continue
+            # dirs/progs 组的 quarantine 也是整夹进隔离区
+            if a.get("action") == "delete_dir" or (
+                    a.get("action") == "quarantine" and kind != "files"):
+                deleted_dirs.append(src)
+            else:
+                deleted_files.append(src)
+    if not deleted_files and not deleted_dirs:
+        return
+    dir_keys = [_norm_lc(d) for d in deleted_dirs]
+    prog = getattr(st, "sync_prog", None)
+    if not isinstance(prog, dict):
+        prog = {"stage": "", "done": 0, "total": 0}
+        st.sync_prog = prog
+
+    # ---- ① 库标记
+    prog.update({"stage": "标记库内记录", "done": 0, "total": 0})
+    try:
+        n = 0
+        if deleted_files:
+            n += st.lib.mark_missing_paths(deleted_files)
+        if deleted_dirs:
+            n += st.lib.mark_missing_under(deleted_dirs)
+            st.lib.remove_dirs(deleted_dirs)
+        st.lib.commit()
+        if n:
+            st.log("执行后同步：库内 %d 条记录标为已消失" % n)
+    except Exception:
+        st.log("执行后同步：库标记失败\n" + traceback.format_exc())
+
+    # ---- ② 快照结果集，收齐要 stat 的路径
+    with st.lock:
+        res = st.result or {}
+        fitems = list(res.get("files") or [])
+        ditems = list(res.get("dirs") or [])
+        pitems = list(res.get("progs") or [])
+    exec_f = set(i for i in idxs if isinstance(i, int)
+                 and 0 <= i < len(fitems)) if kind == "files" else set()
+    exec_d = set(i for i in idxs if isinstance(i, int)
+                 and 0 <= i < len(ditems)) if kind == "dirs" else set()
+    exec_p = set(i for i in idxs if isinstance(i, int)
+                 and 0 <= i < len(pitems)) if kind == "progs" else set()
+    need = set()
+    for i in exec_f:
+        for f in fitems[i].get("files") or []:
+            need.add(f.get("path") or "")
+    for i in exec_d:
+        for d in ditems[i].get("dirs") or []:
+            need.add(d.get("path") or "")
+    for i in exec_p:
+        for it in pitems[i].get("items") or []:
+            need.add(it.get("dir") or "")
+    need.discard("")
+    prog.update({"stage": "核对文件是否还在", "done": 0, "total": len(need)})
+    alive = _exists_many(need)
+    prog["done"] = prog["total"]
+
+    # ---- ③ 内存里构造新列表（旧列表此时仍完整）
+    prog["stage"] = "整理结果集"
+
+    def _recount(ng, key, n):
+        ng[key] = n
+        ng["reclaim"] = int(ng.get("size") or 0) * (n - 1)
+        ng["reclaim_h"] = util.human_size(ng["reclaim"])
+
+    out_f = []
+    for i, g in enumerate(fitems):
+        if i in exec_f:
+            fs = [f for f in (g.get("files") or []) if f.get("path") in alive]
+            if len(fs) < 2:
+                continue            # 不足两份，整组丢弃
+            ng = dict(g)
+            ng["files"] = fs
+            _recount(ng, "count", len(fs))
+            out_f.append(ng)
+        elif dir_keys:
+            fs = [f for f in (g.get("files") or [])
+                  if not _under_any_dir(_norm_lc(f.get("path")), dir_keys)]
+            if len(fs) < 2:
+                continue
+            ng = dict(g)
+            ng["files"] = fs
+            _recount(ng, "count", len(fs))
+            out_f.append(ng)
+        else:
+            out_f.append(g)
+
+    out_d = []
+    for i, g in enumerate(ditems):
+        if i in exec_d or dir_keys:
+            ds = [d for d in (g.get("dirs") or []) if d.get("path") in alive]
+            if len(ds) < 2:
+                continue
+            ng = dict(g)
+            ng["dirs"] = ds
+            _recount(ng, "copies", len(ds))
+            out_d.append(ng)
+        else:
+            out_d.append(g)
+
+    out_p = []
+    for i, g in enumerate(pitems):
+        if i in exec_p:
+            its = [it for it in (g.get("items") or []) if it.get("dir") in alive]
+            if len(its) < 2:
+                continue
+            alive_d = set(it["dir"] for it in its)
+            ng = dict(g)
+            ng["items"] = its
+            for fld in ("identical_sets", "identical_all"):
+                sets = []
+                for s in g.get(fld) or []:
+                    s2 = [p for p in s if p in alive_d]
+                    if len(s2) >= 2:
+                        sets.append(s2)
+                ng[fld] = sets
+            ng["copies"] = len(its)
+            rec = 0
+            for s in ng["identical_sets"]:
+                sizes = sorted((int(it2.get("size") or 0) for it2 in its
+                                if it2.get("dir") in set(s)), reverse=True)
+                rec += sum(sizes[1:])
+            ng["reclaim"] = rec
+            out_p.append(ng)
+        else:
+            out_p.append(g)
+
+    # ---- ④ 落回结果集（持锁，秒级）+ 视频组联动剪枝
+    prog["stage"] = "更新结果集"
+    with st.lock:
+        res = st.result or {}
+        v = res.get("video")
+        if dir_keys and isinstance(v, dict) and (v.get("_groups") or
+                                                 v.get("groups")):
+            try:
+                _vrefresh(st, v, prune=True)
+            except Exception:
+                st.log("执行后同步：视频组剪枝失败\n" + traceback.format_exc())
+        res["files"] = out_f
+        res["dirs"] = out_d
+        res["progs"] = out_p
+        stats = res.get("stats") or {}
+        stats["file_groups"] = len(out_f)
+        stats["reclaim_files"] = sum(int(g["reclaim"]) for g in out_f)
+        # v2.8：程序目录内的重复单列合计（界面把它从「重复文件」那一格减出来，
+        # 归到「程序安装」页显示）
+        _ip = [g for g in out_f if g.get("in_prog")]
+        stats["inprog_groups"] = len(_ip)
+        stats["reclaim_inprog"] = sum(int(g["reclaim"]) for g in _ip)
+        stats["dir_groups"] = len(out_d)
+        stats["reclaim_dirs"] = sum(int(g["reclaim"]) for g in out_d)
+        stats["prog_groups"] = len(out_p)
+        stats["reclaim_prog"] = sum(int(g["reclaim"]) for g in out_p)
+        res["stats"] = stats
+        st.result_seq += 1
+    st.log("执行后同步：剩文件 %d 组 / 目录 %d 组 / 程序 %d 组"
+           % (stats["file_groups"], stats["dir_groups"],
+              stats["prog_groups"]))
+
+
+def _start_sync(st, kind, idxs, r):
+    """把「执行后同步」丢到后台线程（v2.10）。返回是否已启动。"""
+    if getattr(st, "sync_running", False):
+        return False
+    st.sync_running = True
+    st.sync_prog = {"stage": "准备", "done": 0, "total": 0}
+    t = threading.Thread(target=_sync_worker,
+                         args=(st, kind, list(idxs), r), daemon=True)
+    t.daemon = True
+    t.start()
+    return True
+
+
+def _sync_worker(st, kind, idxs, r):
+    t0 = time.time()
+    st.log("执行后同步：开始（%d 组已处置）" % len(idxs))
+    try:
+        _after_execute(st, kind, idxs, r)
+        st.sync_last = {"ok": True, "seconds": round(time.time() - t0, 1)}
+        st.log("执行后同步完成，用时 %.1fs" % (time.time() - t0))
+    except Exception:
+        st.log("执行后同步失败（不影响已完成的处置）：\n"
+               + traceback.format_exc())
+        st.sync_last = {"ok": False, "error": "同步出错，详见运行日志"}
+    finally:
+        st.sync_running = False
+        st.sync_prog = {"stage": "", "done": 0, "total": 0}
+        st.result_seq += 1
+
+
+def start_refresh(st):
+    """POST /api/refresh —— 外部改动后的存在性核对（v2.5.1）。
+
+    场景：用户在工具外整夹删除/移动了文件，列表里还挂着指向已删路径的
+    重复组。点一下刷新：对结果集里每条唯一路径做一次存在性核对（不读
+    内容），消失的标 missing 并从组里摘掉，凑不齐 2 份的整组剔除。
+    全程只 stat、不写不删任何文件；未插盘的卷一律跳过（保留原样，
+    不误标 missing，对齐视频工具"未插盘保留 offline"的口径）。
+
+    v2.5.1 首版实测教训：11.4 万条路径乱序 stat 要 461 秒，且全程持锁
+    把 /api/state 也堵死、界面冻住。所以这版：后台线程跑、路径排序
+    分片（HDD 磁头单向走）、核对阶段不持锁、进度经 /api/state 上报。
+    """
+    if st.busy:
+        return False, "正在扫描/重算中，稍后再刷新"
+    if getattr(st, "sync_running", False):
+        return False, "上一次执行正在同步结果集，等它结束（几秒）再刷新"
+    if getattr(st, "refresh_running", False):
+        return False, "刷新核对正在进行中"
+    with st.lock:
+        res = st.result or {}
+        has = (res.get("files") or res.get("dirs") or res.get("progs")
+               or (res.get("video") or {}).get("groups"))
+    if not has:
+        return False, "还没有核对结果，先扫描或重算"
+    threading.Thread(target=_refresh_worker, args=(st,), daemon=True).start()
+    return True, "刷新核对已启动"
+
+
+def _refresh_worker(st):
+    st.refresh_running = True
+    try:
+        if st.busy:                     # 极小窗口里有人先启动了扫描/重算
+            st.refresh_last = {"ok": False,
+                               "error": "扫描/重算已启动，本次刷新取消"}
+            return
+        st.busy = True
+        st.refresh_prog = {"done": 0, "total": 0}
+        st.refresh_last = _do_refresh(st)
+    except Exception:
+        st.log("刷新核对失败：\n" + traceback.format_exc())
+        st.refresh_last = {"ok": False, "error": "刷新核对出错，详见运行日志"}
+    finally:
+        st.busy = False
+        st.refresh_running = False
+        st.result_seq += 1          # 前端拉一次最终结果
+
+
+def _do_refresh(st):
+    """刷新核对主体（可同步调用；_refresh_worker 在后台线程里调它）。"""
+    t0 = time.time()
+    prog = getattr(st, "refresh_prog", None) or {"done": 0, "total": 0}
+    st.refresh_prog = prog
+
+    # ---- ① 持锁收集唯一路径（同一文件出现在多个组里，stat 一次就够）
+    with st.lock:
+        res = st.result or {}
+        if not (res.get("files") or res.get("dirs") or res.get("progs")
+                or (res.get("video") or {}).get("groups")):
+            return {"ok": False, "error": "还没有核对结果，先扫描或重算"}
+        file_paths, dir_paths = set(), set()
+        for g in res.get("files") or []:
+            for f in g.get("files") or []:
+                file_paths.add(f.get("path") or "")
+        for g in res.get("dirs") or []:
+            for d in g.get("dirs") or []:
+                dir_paths.add(d.get("path") or "")
+        for g in res.get("progs") or []:
+            for it in g.get("items") or []:
+                dir_paths.add(it.get("dir") or "")
+        # 视频组的份/广告路径也进核对池，剪枝时直接查死集，不再逐个 stat
+        video_groups = None
+        v = res.get("video")
+        if isinstance(v, dict) and (v.get("_groups") or v.get("groups")):
+            video_groups = list(v.get("_groups") or [])
+            for g in video_groups:
+                for p in list(g.parts) + list(g.overflow):
+                    file_paths.add(p.main.path or "")
+                for p in g.parts:
+                    for a in p.ads or []:
+                        file_paths.add(a.get("path") or "")
+        file_paths.discard("")
+        dir_paths.discard("")
+
+    # ---- ② 盘就绪判定
+    def drive_of(p):
+        d = os.path.splitdrive(p or "")[0]
+        return (d.lower() + "\\") if d else ""
+
+    drives = set(drive_of(p) for p in file_paths | dir_paths)
+    drives.discard("")
+    ready = set(d for d in drives if os.path.exists(d))
+    to_check = sorted(p for p in file_paths | dir_paths
+                      if drive_of(p) in ready)  # 排序：HDD 磁头单向走
+    prog["total"] = len(to_check)
+
+    # ---- ③ 多线程存在性核对（不持锁，/api/state 与轮询照常走）
+    dead = set()
+    if to_check:
+        from concurrent.futures import ThreadPoolExecutor
+        n_workers = 6
+        chunk = (len(to_check) + n_workers - 1) // n_workers
+        prog_lock = threading.Lock()
+
+        def sweep(block):
+            gone = []
+            for p in block:
+                try:
+                    okp = os.path.exists(util.long_path(p))
+                except OSError:
+                    okp = False
+                if not okp:
+                    gone.append(p)
+                with prog_lock:
+                    prog["done"] += 1
+            return gone
+
+        chunks = [to_check[i:i + chunk]
+                  for i in range(0, len(to_check), chunk)]
+        with ThreadPoolExecutor(max_workers=n_workers) as ex:
+            for gone in ex.map(sweep, chunks):
+                dead.update(gone)
+    dead_files = dead - dir_paths
+    dead_dirs = dead & dir_paths
+
+    # ---- ④ 持锁落库与剪枝
+    with st.lock:
+        res = st.result or {}
+        stats = res.get("stats") or {}
+        try:
+            if dead_files:
+                st.lib.mark_missing_paths(sorted(dead_files))
+            if dead_dirs:
+                st.lib.mark_missing_under(sorted(dead_dirs))
+                st.lib.remove_dirs(sorted(dead_dirs))
+            if dead_files or dead_dirs:
+                st.lib.commit()
+        except Exception:
+            st.log("刷新核对：库标记失败\n" + traceback.format_exc())
+
+        dir_keys = [_norm_lc(d) for d in dead_dirs]
+
+        # 文件组：摘死路径 + 死目录前缀下的成员；不足 2 份整组丢
+        out_f, drop_f = [], 0
+        for g in res.get("files") or []:
+            g["files"] = [f for f in g.get("files") or []
+                          if f.get("path") not in dead_files
+                          and not _under_any_dir(_norm_lc(f.get("path") or ""),
+                                                 dir_keys)]
+            n = len(g["files"])
+            if n < 2:
+                drop_f += 1
+                continue
+            g["count"] = n
+            g["reclaim"] = int(g["size"]) * (n - 1)
+            g["reclaim_h"] = util.human_size(g["reclaim"])
+            out_f.append(g)
+        res["files"] = out_f
+
+        # 目录组
+        out_d, drop_d = [], 0
+        for g in res.get("dirs") or []:
+            g["dirs"] = [d for d in g.get("dirs") or []
+                         if d.get("path") not in dead_dirs]
+            n = len(g["dirs"])
+            if n < 2:
+                drop_d += 1
+                continue
+            g["copies"] = n
+            g["reclaim"] = int(g["size"]) * (n - 1)
+            g["reclaim_h"] = util.human_size(g["reclaim"])
+            out_d.append(g)
+        res["dirs"] = out_d
+
+        # 程序组：位置核对 + 相同集合裁剪
+        out_p, drop_p = [], 0
+        for g in res.get("progs") or []:
+            g["items"] = [it for it in g.get("items") or []
+                          if it.get("dir") not in dead_dirs]
+            alive_dirs = set(it["dir"] for it in g["items"])
+            for fld in ("identical_sets", "identical_all"):
+                sets = []
+                for s in g.get(fld) or []:
+                    s = [p2 for p2 in s if p2 in alive_dirs]
+                    if len(s) >= 2:
+                        sets.append(s)
+                g[fld] = sets
+            n = len(g["items"])
+            if n < 2:
+                drop_p += 1
+                continue
+            g["copies"] = n
+            rec = 0
+            for s in g["identical_sets"]:
+                sizes = sorted(
+                    (int(it2["size"]) for it2 in g["items"]
+                     if it2["dir"] in set(s)), reverse=True)
+                rec += sum(sizes[1:])
+            g["reclaim"] = rec
+            out_p.append(g)
+        res["progs"] = out_p
+
+        # 视频组：用预核对死集剪枝（不逐个 stat）
+        v = res.get("video")
+        if video_groups is not None and isinstance(v, dict):
+            try:
+                v["_groups"] = _vprune_parts(video_groups, dead_files)
+                _vrefresh(st, v, prune=False)
+            except Exception:
+                st.log("刷新核对：视频组剪枝失败\n"
+                       + traceback.format_exc())
+
+        # 汇总数字重算
+        stats["file_groups"] = len(res.get("files") or [])
+        stats["reclaim_files"] = sum(
+            int(g["reclaim"]) for g in res.get("files") or [])
+        # v2.8：程序目录内的重复单列合计（界面把它从「重复文件」那一格减出来，
+        # 归到「程序安装」页显示）
+        _ip = [g for g in (res.get("files") or []) if g.get("in_prog")]
+        stats["inprog_groups"] = len(_ip)
+        stats["reclaim_inprog"] = sum(int(g["reclaim"]) for g in _ip)
+        stats["dir_groups"] = len(res.get("dirs") or [])
+        stats["reclaim_dirs"] = sum(
+            int(g["reclaim"]) for g in res.get("dirs") or [])
+        stats["prog_groups"] = len(res.get("progs") or [])
+        stats["reclaim_prog"] = sum(
+            int(g["reclaim"]) for g in res.get("progs") or [])
+        res["stats"] = stats
+        st.result_seq += 1
+        secs = round(time.time() - t0, 1)
+        st.log("刷新核对：%.1f 秒，核对 %d 条路径，消失 %d 文件 / %d 目录，"
+               "剔除 %d 组；剩文件 %d / 目录 %d / 程序 %d 组"
+               % (secs, len(to_check), len(dead_files), len(dead_dirs),
+                  drop_f + drop_d + drop_p, stats["file_groups"],
+                  stats["dir_groups"], stats["prog_groups"]))
+        return {"ok": True, "checked": len(to_check),
+                "gone_files": len(dead_files), "gone_dirs": len(dead_dirs),
+                "dropped": drop_f + drop_d + drop_p,
+                "file_groups": stats["file_groups"],
+                "dir_groups": stats["dir_groups"],
+                "prog_groups": stats["prog_groups"],
+                "seconds": secs}
 
 
 def serve(port=0, data_dir=None):
@@ -505,10 +1223,11 @@ def serve(port=0, data_dir=None):
 VIDEO_TOKEN_TTL = 600          # 10 分钟（ARCH §5.2）
 VIDEO_PLAN_MAX = 20            # 最多保留 20 条计划（防内存泄漏）
 VIDEO_ACTIONS = ("clean_incomplete", "clean_ads", "clean_folder",
-                 "export_only")
+                 "keep_one", "export_only")
 VIDEO_ACTION_TEXT = {"clean_incomplete": "清理未完整",
                      "clean_ads": "清理广告",
                      "clean_folder": "清理文件夹",
+                     "keep_one": "保留一份（其余移入回收站）",
                      "export_only": "仅导出清单"}
 
 
@@ -562,18 +1281,27 @@ def _vnext_plan_id(st):
     return "vp%d" % st.video_plan_seq
 
 
-def _vprune_parts(groups):
-    """执行后把已经不存在的份/广告摘掉，同时剪断指向它们的对象引用。"""
+def _vprune_parts(groups, dead=None):
+    """执行/刷新后把已经不存在的份/广告摘掉，同时剪断指向它们的引用。
+
+    dead 传预核对的死路径集合（刷新核对已经全量 stat 过），免得视频组
+    再逐个 stat 一遍；不传则保持逐个 stat（执行后同步的量小，无所谓）。
+    """
+    def _alive(path):
+        if dead is not None:
+            return (path or "") not in dead
+        try:
+            return os.path.exists(util.long_path(path))
+        except OSError:
+            return False
+
     alive = []
     for g in groups:
-        g.parts = [p for p in g.parts
-                   if os.path.exists(util.long_path(p.main.path))]
-        g.overflow = [p for p in g.overflow
-                      if os.path.exists(util.long_path(p.main.path))]
+        g.parts = [p for p in g.parts if _alive(p.main.path)]
+        g.overflow = [p for p in g.overflow if _alive(p.main.path)]
         keep = set(id(p) for p in list(g.parts) + list(g.overflow))
         for p in g.parts:
-            p.ads = [a for a in p.ads
-                     if os.path.exists(util.long_path(a["path"]))]
+            p.ads = [a for a in p.ads if _alive(a.get("path"))]
             p.same_as = [q for q in p.same_as if id(q) in keep]
             p.is_prefix_of = [q for q in p.is_prefix_of if id(q) in keep]
             p.contains = [q for q in p.contains if id(q) in keep]
@@ -631,6 +1359,7 @@ def video_preview(st, body):
     sel_ids = body.get("selections") or None
     ad_sel = body.get("ad_selections") or None
     folder_sel = body.get("folders") or None
+    keeps = body.get("keeps") or {}      # v2.6：{组 id: 要保留的份 id}
 
     with st.lock:
         _vprune_plans(st)
@@ -659,6 +1388,18 @@ def video_preview(st, body):
                                       % (p.name(), p.status_text)}, 400)
 
         # ---- 动作前置条件（动作 C 不满足要 400，而不是给个空计划）
+        if keeps and action == "keep_one":
+            # v2.6：用户指定了保留份 —— 必须是该组内真实存在的份 id，
+            # 且该组确实允许 keep_one，否则一律拒绝（不信任前端）。
+            for g in groups:
+                pid = str(keeps.get(g.id) or "")
+                if not pid:
+                    continue
+                if not any(p.id == pid for p in g.parts):
+                    return ({"ok": False,
+                             "error": "指定的保留份不在该组里（可能已被深度"
+                                      "校验重排），请刷新后重试"}, 400)
+                g.keeper_id = pid
         for g in groups:
             act_state = (g.actions or {}).get(action) or {}
             if action != "export_only" and not act_state.get("enabled", True):
@@ -771,9 +1512,15 @@ def video_execute(st, body):
 
         # ---- I1 服务端重跑：keeper 重算，再看会不会删掉最后一份主视频
         for g, plan in pairs:
+            keep_one = (getattr(plan, "action", "") == "keep_one")
             keeper = V._keeper_obj(g)
+            if keeper is None and keep_one:
+                # v2.6：只读组的 keep_one —— 保留份以计划里定的为准，
+                # 没有就按"完全相同"的规则重挑一份（不会一个都不留）。
+                keeper = V.keeper_by_id(g) or V._keeper_obj(g, readonly_ok=True)
             g.keeper_id = keeper.id if keeper is not None else None
-            ok_i, why_i = V.assert_keep_invariant(g, plan.units)
+            ok_i, why_i = V.assert_keep_invariant(g, plan.units,
+                                                  readonly_ok=keep_one)
             if not ok_i:
                 return ({"ok": False, "results": [],
                          "error": "保留检查未通过：%s（本次一个文件也没有动）"

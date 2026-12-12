@@ -1123,8 +1123,16 @@ def t10_readonly(c, st):
             R.is_false("T10 升级后 preview(%s) 仍然不签发 token" % act,
                        bool((pv3 or {}).get("token")
                             or (pv3 or {}).get("plan_id")))
-        R.eq("T10 升级后 reclaim 仍然为 0（不能凭空冒出可回收）", 0,
-             g2.get("reclaim"))
+        # v2.6 起口径变了：只读组的可回收不再恒为 0 —— 各份逐字节一致
+        # （keep_one 可执行）时给真实数字，否则仍是 0。所以这里要守的不是
+        # "数字为 0"，而是"数字不许脱离 keep_one 凭空出现"。
+        # 真正的安全线在上面：三个 clean_* 动作必须仍然 400、仍然不签发 token。
+        keepable = bool(((g2.get("actions") or {}).get("keep_one") or {})
+                        .get("enabled"))
+        rc = g2.get("reclaim") or 0
+        R.is_true("T10 升级后可回收只跟 keep_one 走（没有 keep_one 就必须为 0）",
+                  (not rc) or keepable,
+                  "reclaim=%r keep_one=%r" % (rc, keepable))
 
 
 # ---------------------------------------------------------------- main

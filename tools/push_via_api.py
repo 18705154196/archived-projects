@@ -31,6 +31,7 @@ REPO = os.path.join(WORK, 'archived-projects')
 PAT = os.path.join(WORK, '_secrets', 'gh_pat.txt')
 REMOTE_REPO = 'archived-projects-backup'
 BRANCH = 'main'
+TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 API = 'https://api.github.com'
 UA = 'archive-maintainer-push/2'
 
@@ -257,8 +258,22 @@ def do_execute(a):
         return 2
 
     files = snapshot()
+    # blob 缓存：本地 git blob sha → 远端 blob sha。整库重推时绝大多数文件内容没变，
+    # 命中缓存就不必再上传（651 个 blob 要 10 分钟，缓存后通常几秒）。
+    cache_path = os.path.join(TOOLS_DIR, '_blobcache_%s.json' % repo_name)
+    cache = {}
+    if os.path.exists(cache_path):
+        try:
+            cache = json.load(open(cache_path, encoding='utf-8'))
+        except Exception:
+            cache = {}
     blob_map = {}
+    up = 0
     for i, f in enumerate(files, 1):
+        hit = cache.get(f['sha'])
+        if hit:
+            blob_map[f['path']] = hit
+            continue
         data = git(['cat-file', 'blob', f['sha']], text=False)
         code, res = req('/repos/%s/git/blobs' % repo_full, 'POST',
                         {'content': base64.b64encode(data).decode(), 'encoding': 'base64'},
@@ -267,14 +282,22 @@ def do_execute(a):
             print('ERROR: 上传 blob 失败 %s HTTP=%s' % (f['path'], code))
             return 2
         blob_map[f['path']] = res['sha']
-        if i % 20 == 0 or i == len(files):
-            print('  blob %d/%d' % (i, len(files)))
+        cache[f['sha']] = res['sha']
+        up += 1
+        if up % 20 == 0:
+            print('  上传 blob %d/%d' % (i, len(files)))
+    try:
+        json.dump(cache, open(cache_path, 'w', encoding='utf-8'))
+    except Exception:
+        pass
+    print('  blob 就绪 %d/%d（本次新传 %d，缓存命中 %d）'
+          % (len(blob_map), len(files), up, len(files) - up))
 
     tree_body = {'tree': [{'path': f['path'], 'mode': f['mode'], 'type': 'blob',
                            'sha': blob_map[f['path']]} for f in files]}
     code, tree = req('/repos/%s/git/trees' % repo_full, 'POST', tree_body, token=token)
     if code not in (200, 201):
-        print('ERROR: 建树失败 HTTP=%s' % code)
+        print('ERROR: 建树失败 HTTP=%s %s' % (code, json.dumps(tree, ensure_ascii=False)[:600]))
         return 2
 
     msg = (a.message or git(['log', '-1', '--format=%B'])).strip() or 'sync'

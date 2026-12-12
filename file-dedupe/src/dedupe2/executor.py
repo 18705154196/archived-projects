@@ -160,6 +160,15 @@ def guard(path, roots=()):
     for r in roots:
         if norm_key(p) == norm_key(r):
             return False, "扫描根目录本身不允许处置"
+    # v2.5：链接目录（junction/符号链接）绝不处置 —— 删它等于删被指向的
+    # 真实数据。即使遍历已经不跟联接，历史库里仍可能留着联接路径的旧记录
+    # （重算会带出来），这道是删除前的最后一道闸。
+    try:
+        rp = os.path.realpath(p)
+        if os.path.normcase(rp) != os.path.normcase(p):
+            return False, "这是链接目录（指向 %s），不参与处置" % rp
+    except OSError:
+        pass
     if os.path.isdir(long_path(p)) and _has_bait(p):
         return False, "目录内含终端防护诱饵文件，处置会触发安全告警"
     return True, ""
@@ -170,10 +179,21 @@ def guard(path, roots=()):
 def _pick_keeper(items, key_path, key_mtime, mode):
     """从一组里选出要保留的那个。
 
-    mode: shortest 保留路径最短（更像原始位置，默认）
+    mode: shortest 保留路径最短（更像原始位置）
           newest   保留修改时间最新
           oldest   保留修改时间最早
+          smart    智能（v2.6）：优先程序安装目录内、避开整理/输出/备份目录
+                   —— 具体规则唯一实现在 util.pick_keeper，这里只做适配。
     """
+    if mode == "smart":
+        import os as _os
+        from . import util as _u
+        files = [{"path": key_path(x), "mtime": key_mtime(x),
+                  "prog": getattr(x, "get", lambda *a: "")("prog", "")
+                  if isinstance(x, dict) else getattr(x, "prog", "")}
+                 for x in items]
+        i = _u.pick_keeper(files, "keep_smart")
+        return items[i] if i >= 0 else items[0]
     if mode == "newest":
         items.sort(key=lambda x: (-key_mtime(x), len(key_path(x))))
     elif mode == "oldest":
@@ -208,8 +228,15 @@ class Executor(object):
             return f["size"] if isinstance(f, dict) else f.size
 
         keep_mode = {"keep_newest": "newest",
-                     "keep_oldest": "oldest"}.get(mode, "shortest")
-        keeper = _pick_keeper(files, gp, gm, keep_mode)
+                     "keep_oldest": "oldest",
+                     "keep_smart": "smart"}.get(mode, "shortest")
+        # v2.6：用户在界面上点过「保留这一份」就以用户为准；路径必须真在组里
+        # （不信任前端，防止借改请求体把 keeper 指到组外 → 等于全删）。
+        keep_path = group.get("keep_path") or ""
+        if keep_path and any(gp(f) == keep_path for f in files):
+            keeper = next(f for f in files if gp(f) == keep_path)
+        else:
+            keeper = _pick_keeper(files, gp, gm, keep_mode)
         keep_path = gp(keeper)
         others = [f for f in files if gp(f) != keep_path]
 
@@ -480,7 +507,9 @@ def execute_video_plan(self, plan, dry_run=False, roots=(), group=None):
     # ---- v2.2 S3：合集只读组在执行层再拦一道。
     # 前端置灰、服务端 _collect_units 短路都已经拦过，但这一段是"删除真正发生
     # 之前"的最后一道：只要 plan 里带了单元（比如旧客户端、手搓请求），一律拒绝。
-    if getattr(group, "readonly", False):
+    # v2.6：keep_one（只保留一份，其余移入回收站）是唯一允许的例外 ——
+    # 前提是该组各份完全一致，服务端在 _action_state 已经把关。
+    if getattr(group, "readonly", False) and action != "keep_one":
         reason = ("只读组不能删除：%s（只能导出清单，请手动确认后自行处理）"
                   % (getattr(group, "readonly_reason", "") or "合集/剧集文件夹"))
         out["ok"] = False
@@ -495,14 +524,18 @@ def execute_video_plan(self, plan, dry_run=False, roots=(), group=None):
         return out
 
     # ---- I1 最后一道：重算 keeper（不看前端传的 keeper_id）
+    keep_one = (action == "keep_one")
     keeper_obj = V._keeper_obj(group)
+    if keeper_obj is None and keep_one:
+        keeper_obj = V.keeper_by_id(group) or V._keeper_obj(group,
+                                                            readonly_ok=True)
     group.keeper_id = keeper_obj.id if keeper_obj is not None else None
     keeper_path = keeper_obj.main.path if keeper_obj is not None else ""
     # keep_paths 的语义是"执行后必须仍然存在的路径" —— 只有 keeper 的主视频。
     # （早期写法是"除 keeper 之外的每一份"，方向反了：那会把所有待删单元都
     #  当成保留对象拒掉，动作 A 永远删不动任何东西。）
     keep_paths = [keeper_path] if keeper_path else []
-    ok_i, why_i = V.assert_keep_invariant(group, units)
+    ok_i, why_i = V.assert_keep_invariant(group, units, readonly_ok=keep_one)
     if not ok_i:
         out["ok"] = False
         out["skipped"] = [{"path": u.get("path", ""), "reason": why_i}

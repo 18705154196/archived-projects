@@ -13,7 +13,9 @@ import time
 
 from .dirtree import DirBag, DirIndex
 from .hashing import full_hash, hash_key, sample_hash
-from .progid import identify_dir
+from .progid import (classify_product, identify_dir, in_library_tree,
+                     is_embedded_runtime, is_personal_dir, is_pkg_mirror,
+                     is_system_prog_dir, resolve_install_root)
 from .util import (drive_of, human_size, long_path, strip_long, volume_id)
 
 # ---------------------------------------------------------------- 目录排除
@@ -62,6 +64,10 @@ for _e in ("py js ts jsx tsx java c cpp h hpp cs go rs php rb lua sql html "
 
 DANGER_HINTS = ("\\windows\\", "\\system32\\", "\\syswow64\\", "\\winsxs\\",
                 "\\program files", "\\programdata\\", "\\$recycle")
+
+# 中途落库间隔（秒）。采样阶段在 4TB 盘上可能跑一两个小时，
+# 只有最后落一次库意味着中途停止 = 全部白算。
+PERSIST_INTERVAL = 45.0
 
 # EDR 勒索防护诱饵文件（深信服 aES 等会在各盘根投放 !!!xxx.asp/.doc/... ）。
 # 这类文件内容高度雷同，天然会被判成"重复"，但只要被改动/删除，
@@ -130,7 +136,7 @@ class FileRec(object):
 
     __slots__ = ("path", "name", "ext", "size", "mtime", "inode", "nlink",
                  "serial", "vol", "sample", "full", "kind", "danger",
-                 "zero", "bad", "bait", "app_res")
+                 "zero", "bad", "bait", "app_res", "saved", "prog")
 
     def __init__(self, path, name, ext, size, mtime, inode, nlink,
                  serial, vol):
@@ -151,6 +157,8 @@ class FileRec(object):
         self.bad = False
         self.bait = is_bait(name)
         self.app_res = ""
+        self.saved = False      # 本轮是否已落库（中途落库用，见 _persist）
+        self.prog = ""          # v2.6：所在程序安装目录的名字（智能保留用）
 
     def __getitem__(self, key):
         try:
@@ -182,6 +190,10 @@ class ScanResult(object):
         self.reclaim_files = 0
         self.reclaim_dirs = 0
         self.reclaim_prog = 0
+        # v2.8：落在程序目录内部的重复单独计数。「重复文件」页只放普通文件，
+        # 这些组统一归到「程序安装」页处理（用户要求分类处理，别混在一栏）。
+        self.inprog_groups = 0
+        self.reclaim_inprog = 0
         # v2.1 视频归集（与上面三层完全独立，缺省为空，互不影响）
         self.video = {"groups": [], "stats": {}}
         self.reclaim_video = 0
@@ -201,6 +213,8 @@ class Scanner(object):
                          "total": 0, "message": ""}
         self._ino_ok = True
         self._root_errors = {}
+        self._persist_stop = threading.Event()
+        self._persist_thread = None
 
     # ------------------------------------------------------------ 控制
 
@@ -213,6 +227,8 @@ class Scanner(object):
         self.progs = {}
         self._ino_ok = True
         self._root_errors = {}
+        self._persist_stop.set()
+        self._persist_thread = None
         with self.lock:
             self.progress = {"phase": "idle", "current": "", "done": 0,
                              "total": 0, "message": ""}
@@ -254,7 +270,17 @@ class Scanner(object):
                             break
                         try:
                             if e.is_symlink():
-                                continue          # junction/符号链接不跟，防环
+                                continue          # 符号链接不跟，防环
+                            # v2.5：junction 不是 symlink —— is_symlink() 对它
+                            # 返回 False，但 is_dir(follow_symlinks=False) 照样
+                            # 给 True，于是 C:\modelzone\sherpa-xxx 这种指向
+                            # 本机真实目录的联接被顺着扫了一遍：同一份物理文件
+                            # 两条路径各记一次，目录签名还必然「2 份相同」。
+                            # 带 REPARSE_POINT 属性的条目（junction/符号链接/
+                            # 云占位）一律不跟、不记。
+                            if getattr(e.stat(follow_symlinks=False),
+                                       "st_file_attributes", 0) & 0x400:
+                                continue
                             if e.is_dir(follow_symlinks=False):
                                 nm = e.name.lower()
                                 if nm in skip_names:
@@ -360,10 +386,12 @@ class Scanner(object):
         # 视频归集启用时，视频文件整体不进本漏斗：视频的 size 与全量摘要天然
         # 无法表达"前缀关系"，混进来只会产出基于采样摘要的假重复组。视频由
         # 阶段 4.7 的独立通道处理（ARCH §1.4 / 团队裁定）。
-        res.file_groups = self._file_funnel(recs, min_size, use_cache,
-                                            workers, full_verify,
-                                            exclude_video=video_on,
-                                            exclude_app_res=bool(skip_app_resources))
+        self._persist_start(recs)
+        res.file_groups = self._file_funnel(
+            recs, min_size, use_cache, workers, full_verify,
+            exclude_video=video_on,
+            exclude_app_res=bool(skip_app_resources))
+        self._persist_finish(recs)
         for g in res.file_groups:
             res.reclaim_files += g["reclaim"]
 
@@ -396,7 +424,11 @@ class Scanner(object):
 
         # ---- 阶段5：回写指纹库
         self._set(phase="save", message="保存核对记录…")
-        self._persist(recs)
+        dirs_by_vol = {}
+        for b in self.index.bags.values():
+            if b.dev:
+                dirs_by_vol.setdefault(b.dev, []).append(b.path)
+        self._persist(recs, dirs=dirs_by_vol)
 
         elapsed = max(0.001, time.time() - t0)
         res.stats = {
@@ -408,6 +440,8 @@ class Scanner(object):
             "dir_groups": len(res.dir_groups),
             "prog_groups": len(res.prog_groups),
             "reclaim_files": res.reclaim_files,
+            "inprog_groups": res.inprog_groups,
+            "reclaim_inprog": res.reclaim_inprog,
             "reclaim_dirs": res.reclaim_dirs,
             "reclaim_prog": res.reclaim_prog,
             "reclaim_video": res.reclaim_video,
@@ -427,11 +461,194 @@ class Scanner(object):
         self.log("扫描完成，用时 %.1fs" % elapsed)
         return res
 
+    # ------------------------------------------------------------ 免重扫重算
+
+    def rebuild(self, roots=None, min_size=1024, do_dirs=True,
+                dir_min_files=3, dir_min_bytes=32 * 1024,
+                collect_programs=True, skip_app_resources=True,
+                video_opts=None):
+        """用库里已有的扫描记录重算三层结果，**一个字节都不读盘**。
+
+        为什么要有这条路：全盘扫描在 4TB 机械盘上是两个多小时。只改了识别
+        规则就要用户重扫一遍，没人受得了。而指纹（采样/全量哈希）早就落库了，
+        目录结构也能从文件全路径反推出来 —— "重算"只花 CPU。
+
+        边界要说清：**不补算**。库里没有指纹的文件在重建里当作"没判过"，
+        不会为了它去读盘（那就不叫重算而叫重扫了）。
+        """
+        self.reset()
+        t0 = time.time()
+        res = ScanResult()
+        # v2.5：视频归集在重算里也跑 —— 与实扫一致，视频文件不进文件漏斗
+        #（避免基于采样摘要想出来的假重复组），交给视频独立通道。
+        video_on = bool(video_opts and video_opts.get("enable"))
+        self._set(phase="rebuild", message="读取扫描记录…")
+
+        low_roots = []
+        for r in (roots or []):
+            s = str(r).replace("/", "\\").lower().rstrip("\\")
+            if s:
+                low_roots.append(s)
+
+        vol = self.lib.vol_labels()
+        recs = []
+        dirset = set()
+        dserial = {}
+        # 目录名册（v2.4 起落库）：含空目录，能还原出与实扫完全一致的目录树。
+        # v2.3 的老库没有这张表，退回"从文件路径反推"——会少掉空目录，
+        # 目录签名的判定会略微放宽（stats.dirs_exact=False 会说明）。
+        for serial, d in self.lib.iter_dirs():
+            lp = str(d).replace("/", "\\").lower()
+            if low_roots and not any(lp == r or lp.startswith(r + "\\")
+                                     for r in low_roots):
+                continue
+            dirset.add(d)
+            dserial.setdefault(d, serial)
+        exact_dirs = bool(dirset)
+
+        for row in self.lib.iter_scan_rows():
+            serial, path, name, ext, size, mtime, inode, nlink, sh, fh = row
+            lp = str(path).replace("/", "\\").lower()
+            if low_roots and not any(lp == r or lp.startswith(r + "\\")
+                                     for r in low_roots):
+                continue
+            r = FileRec(path, name or "", ext or "", size or 0,
+                        mtime or 0, inode or 0, nlink or 0, serial,
+                        (vol.get(serial) or ("", ""))[0])
+            r.sample = sh or None
+            r.full = fh or None
+            r.saved = True
+            if skip_app_resources:
+                r.app_res = is_app_resource(r.path, r.size, r.ext)
+            recs.append(r)
+            i = str(path).rfind("\\")
+            # 把每一级祖先目录都补进来：PortableGit 这种"根目录自己没有文件、
+            # 只有 bin/cmd/mingw64 子目录"的安装，漏掉它的袋就没法递归汇总体积，
+            # 界面上会显示「Git 1.0MB」而不是 300MB。
+            while i > 1:
+                d = path[:i]
+                if d in dirset:
+                    break
+                dirset.add(d)
+                dserial.setdefault(d, serial)
+                i = d.rfind("\\")
+
+        if not recs:
+            res.stats = {"aborted": True, "rebuild_empty": True,
+                         "message": "库里没有可用于重算的记录"}
+            self._set(phase="done", message="没有可重算的记录")
+            return res
+
+        self._set(message="重建目录结构（%d 个文件 / %d 个目录）…"
+                  % (len(recs), len(dirset)))
+        childmap = {}
+        for d in dirset:
+            i = d.rfind("\\")
+            if i > 0:
+                childmap.setdefault(d[:i], []).append(d[i + 1:])
+        for d in dirset:
+            b = DirBag(d, d[:d.rfind("\\")] if d.rfind("\\") > 0 else None,
+                       d.count("\\"))
+            subs = childmap.get(d)
+            if subs:
+                b.subdirs = subs
+            b.dev = dserial.get(d)
+            self.index.add(b)
+        for r in recs:
+            i = r.path.rfind("\\")
+            if i <= 0:
+                continue
+            b = self.index.bags.get(r.path[:i].lower())
+            if b is None:
+                continue
+            b.files.append(r)
+            b.nfiles += 1
+            b.total += r.size
+
+        if collect_programs:
+            self._set(message="识别程序安装…")
+            n_prog = 0
+            for d in dirset:
+                b = self.index.bags.get(d.lower())
+                if b is None or not b.files:
+                    continue
+                exes = [f.name for f in b.files
+                        if f.name.lower().endswith((".exe", ".com"))]
+                if not exes:
+                    continue
+                try:
+                    pi = identify_dir(d, exes, self.lib, b.dev, self.log)
+                except Exception:
+                    pi = None
+                if pi:
+                    self.progs[d.lower()] = pi
+                    n_prog += 1
+            self.log("程序识别：%d 个目录（版本资源走库内缓存）" % n_prog)
+
+        self._set(phase="size", message="重算文件重复…")
+        res.file_groups = self._file_funnel(
+            recs, min_size, True, 2, full_verify=False,
+            exclude_video=video_on, exclude_app_res=skip_app_resources,
+            fix_inode=False, no_io=True)
+        for g in res.file_groups:
+            res.reclaim_files += g["reclaim"]
+
+        if do_dirs:
+            self._set(phase="dir", message="重算目录结构…")
+            try:
+                dg = self.index.find_duplicate_dirs(
+                    min_files=dir_min_files, min_bytes=dir_min_bytes)
+                res.dir_groups = self._decorate_dirs(dg)
+                for g in res.dir_groups:
+                    res.reclaim_dirs += g["reclaim"]
+            except Exception as e:
+                self.log("目录比对失败：%s" % e)
+
+        if collect_programs and self.progs:
+            res.prog_groups = self._group_programs(dict(self.progs))
+            for g in res.prog_groups:
+                res.reclaim_prog += g["reclaim"]
+
+        self._mark_in_program(res)
+
+        # ---- 视频归集（v2.5）：重算也跑，强制 no_io —— 只用库内已核对的
+        # 记录离线分组；库里没核过的视频进「无参照」，绝不读盘假装核过。
+        self._video_stage(res, recs, roots, video_opts)
+
+        res.scanned_files = len(recs)
+        res.scanned_dirs = len(self.index)
+        elapsed = max(0.001, time.time() - t0)
+        res.stats = {
+            "scanned": len(recs),
+            "dirs": len(self.index),
+            "app_skipped": sum(1 for r in recs if r.app_res),
+            "file_groups": len(res.file_groups),
+            "dir_groups": len(res.dir_groups),
+            "prog_groups": len(res.prog_groups),
+            "reclaim_files": res.reclaim_files,
+            "inprog_groups": res.inprog_groups,
+            "reclaim_inprog": res.reclaim_inprog,
+            "reclaim_dirs": res.reclaim_dirs,
+            "reclaim_prog": res.reclaim_prog,
+            "reclaim_video": res.reclaim_video,
+            "video_groups": len(res.video.get("groups") or []),
+            "video_rebuilt": video_on,
+            "seconds": round(elapsed, 2),
+            "rebuilt": True,
+            "dirs_exact": exact_dirs,
+            "with_full": sum(1 for r in recs if r.full),
+        }
+        res.stats.update(res.video.get("stats") or {})
+        self._set(phase="done", message="重算完成")
+        self.log("用扫描记录重算完成：%d 文件 / %d 目录 / %d 程序组，用时 %.2fs"
+                 % (len(recs), len(self.index), len(res.prog_groups), elapsed))
+        return res
+
     # ------------------------------------------------------------ 文件漏斗
 
     def _file_funnel(self, recs, min_size, use_cache, workers,
                      full_verify, exclude_video=False,
-                     exclude_app_res=True):
+                     exclude_app_res=True, fix_inode=True, no_io=False):
         # 第0级：按大小分组（零 I/O）
         by_size = {}
         for r in recs:
@@ -455,9 +672,13 @@ class Scanner(object):
             return []
 
         # 候选才补 inode（硬链接识别要它；全量 stat 太贵）
-        if not self._ino_ok:
-            for g in cands:
-                for r in g:
+        # v2.4：以前是"遍历时只要有一个文件 st_ino==0 就把全局标志打 False，
+        # 然后给 31.8 万个候选逐个 stat"。真正需要补的只是 inode 为 0 的那几个，
+        # 按记录判断，别拿一个坏文件换全盘一次 stat。
+        if fix_inode:
+            need_ino = [r for g in cands for r in g if not r.inode]
+            if need_ino:
+                for r in need_ino:
                     try:
                         st = os.stat(long_path(r.path),
                                      follow_symlinks=False)
@@ -470,6 +691,8 @@ class Scanner(object):
         todo = []
         for g in cands:
             for r in g:
+                if r.sample:
+                    continue      # 从扫描记录重建时指纹已经在手上，不查库不读盘
                 c = None
                 if use_cache:
                     c = self.lib.find_reusable(r.serial, r.path, r.size,
@@ -481,7 +704,12 @@ class Scanner(object):
                     todo.append(r)
         self._set(phase="sample", total=len(todo), done=0,
                   message="核对文件内容：%d 个（其余复用上次结果）" % len(todo))
-        self._pool(todo, self._fill_sample, workers)
+        if no_io:
+            # 重建模式：库里没指纹的当"没判过"，绝不为了它去读盘
+            for r in todo:
+                r.bad = True
+        else:
+            self._pool(todo, self._fill_sample, workers)
 
         if self._stop.is_set():
             return []
@@ -627,35 +855,56 @@ class Scanner(object):
     # ------------------------------------------------------------ 程序聚类
 
     def _mark_in_program(self, res):
-        """标记位于某个程序目录内部的重复项（删了会让程序起不来）。"""
-        if not self.progs:
-            return
-        from .util import norm_key as _nk
-        prog = {}
-        for d, pi in self.progs.items():
-            if pi.is_pkg:
-                continue
-            prog[_nk(d)] = pi.name
+        """标记位于某个程序目录内部的重复项（删了会让程序起不来），
+        并给每组标出建议保留的那份（v2.6，智能规则见 util.pick_keeper）。"""
+        if self.progs:
+            from .util import norm_key as _nk
+            prog = {}
+            for d, pi in self.progs.items():
+                if pi.is_pkg:
+                    continue
+                prog[_nk(d)] = pi.name
 
-        def find(path):
-            p = _nk(os.path.dirname(path))
-            while len(p) > 3:
-                if p in prog:
-                    return prog[p]
-                i = p.rfind("\\")
-                if i <= 2:
-                    break
-                p = p[:i]
-            return None
+            def find(path):
+                p = _nk(os.path.dirname(path))
+                while len(p) > 3:
+                    if p in prog:
+                        return prog[p]
+                    i = p.rfind("\\")
+                    if i <= 2:
+                        break
+                    p = p[:i]
+                return None
 
-        for g in res.file_groups:
-            name = None
-            for f in g["files"]:
-                name = find(f.path)
+            for g in res.file_groups:
+                name = None
+                for f in g["files"]:
+                    pn = find(f.path)
+                    f.prog = pn or ""
+                    if pn and not name:
+                        name = pn
                 if name:
-                    break
-            if name:
-                g["in_prog"] = name
+                    g["in_prog"] = name
+
+        # v2.8：给前端分档用的两个信息 —— 本组涉及哪几个程序、是不是每一份
+        # 都在程序目录里（后者删任何一份都可能坏程序）。**与 progs 无关，
+        # 无条件设置**：这一轮没识别出程序时也要给空列表/False，
+        # 前端不能靠"字段不存在"去猜（缺字段和"不在程序内"是两回事）。
+        for g in res.file_groups:
+            names = sorted({(getattr(f, "prog", "") or "")
+                            for f in g["files"]} - {""})
+            g["prog_names"] = names
+            g["prog_all"] = bool(g["files"]) and all(
+                getattr(f, "prog", "") for f in g["files"])
+
+        # 建议保留：与 progs 无关，必须无条件算（前端按它显示"保留"标记，
+        # 执行层没收到用户手选时也用它，界面与执行必须同一口径）
+        from .util import pick_keeper as _pick
+        for g in res.file_groups:
+            files = [{"path": f.path, "mtime": f.mtime, "size": f.size,
+                      "prog": getattr(f, "prog", "")} for f in g["files"]]
+            i = _pick(files, "keep_smart")
+            g["keeper"] = files[i]["path"] if i >= 0 else ""
         for g in res.dir_groups:
             for d in g["dirs"]:
                 name = find(os.path.join(d["path"], "x"))
@@ -663,6 +912,59 @@ class Scanner(object):
                     d["in_prog"] = name
                     g["in_prog"] = name
                     break
+
+        # v2.8：把「在程序目录内」的重复单列一份合计。reclaim_files 仍保留
+        # 全量口径（老接口/老测试都按它取数），界面显示时减去这一份即可，
+        # 这样两边都不用改口径就说得清"可回收 3.2 GB 里有 1.1 GB 在程序安装页"。
+        res.inprog_groups = 0
+        res.reclaim_inprog = 0
+        for g in res.file_groups:
+            if g.get("in_prog"):
+                res.inprog_groups += 1
+                res.reclaim_inprog += int(g.get("reclaim") or 0)
+
+    def _merge_installs(self, items):
+        """把同 key 的多个「含 exe 目录」折叠成「安装位置」（v2.4）。
+
+        v2.3 直接把每个含 exe 的目录算一份，于是 Git 的一个安装（git / bin /
+        cmd / mingw64\\bin / mingw64\\libexec\\git-core 各有 exe）报成 x16。
+        这里先归并到安装根：只要上溯的每一层都是安装布局名（bin/lib/usr…），
+        且归并后的目录真的像安装根（有 bin/lib/usr 之类子目录），就认它。
+        """
+        by_root = {}
+        for pi in items:
+            root, up = resolve_install_root(
+                pi.dir, lambda p: (self.index.bags[p.lower()].subdirs
+                                   if p.lower() in self.index.bags else None))
+            pi.root, pi.up = root, up
+            by_root.setdefault(root.lower(), []).append(pi)
+
+        out = []
+        for root_low, parts in by_root.items():
+            # 自己就是安装根的那一项最可信；没有就取上溯最少的
+            own = [p for p in parts if p.dir == p.root]
+            rep = own[0] if own else min(parts, key=lambda x: x.up)
+            b = self.index.bags.get(root_low)
+            out.append({
+                "dir": rep.root,
+                "size": (b.total if b is not None
+                         else sum(p.size for p in parts)),
+                "files": (b.nfiles if b is not None
+                          else sum(p.files for p in parts)),
+                "sig2": b.sig2 if b is not None else None,
+                "version": rep.version,
+                "versions": sorted({p.version for p in parts if p.version}),
+                "exe": rep.exe,
+                "product": rep.name,
+                "company": rep.company,
+                # 归并进来的子目录：让界面能摊开说明「这一个安装由哪几层组成」
+                "parts": [{"dir": p.dir, "up": p.up, "version": p.version,
+                           "exe": os.path.basename(p.exe)}
+                          for p in sorted(parts, key=lambda x: x.dir.lower())],
+                "embedded": is_embedded_runtime(rep.root),
+            })
+        out.sort(key=lambda x: x["dir"].lower())
+        return out
 
     def _group_programs(self, progs):
         buckets = {}
@@ -678,34 +980,73 @@ class Scanner(object):
 
         groups = []
         for key, items in buckets.items():
-            if len(items) < 2:
+            installs = self._merge_installs(items)
+            # 用户自己的目录（桌面/文档/下载…）不是"一份程序安装"，
+            # 把它当安装位置会让"可回收"直接算到整个桌面上。
+            installs = [it for it in installs
+                        if not is_personal_dir(it["dir"])
+                        and not in_library_tree(it["dir"])]
+            if len(installs) < 2:
                 continue
-            # 目录签名相同 = 逐字节相同的整份程序
+            # 安装根签名相同 = 逐字节相同的整份程序
             sigs = {}
-            for pi in items:
-                b = self.index.bags.get(pi.dir.lower())
-                if b is not None and b.sig2:
-                    sigs.setdefault(b.sig2, []).append(pi)
-            identical = [v for v in sigs.values() if len(v) > 1]
-            versions = sorted({pi.version for pi in items if pi.version})
+            for it in installs:
+                if it["sig2"]:
+                    sigs.setdefault(it["sig2"], []).append(it)
+            identical_all = [v for v in sigs.values() if len(v) > 1]
+            # 可执行的相同集合：随软件附带的运行环境、安装包内文件都不进去。
+            # 否则用户勾一个 Git 组，被删掉的可能是 WorkBuddy 自带的 PortableGit。
+            identical = []
+            for v in identical_all:
+                ok = [x for x in v
+                      if not x["embedded"] and not is_pkg_mirror(x["dir"])]
+                if len(ok) > 1:
+                    identical.append(ok)
+            versions = sorted({v for it in installs for v in it["versions"]})
+            kind, note = classify_product(
+                installs[0]["product"], installs[0]["company"],
+                [it["dir"] for it in installs])
             reclaim = 0
-            if identical:
-                biggest = max(identical, key=len)
-                reclaim = sum(pi.size for pi in biggest[1:])
+            if identical and kind != "generic":
+                # 每一组"内容完全相同"的安装都各留一份、其余可回收。
+                # 以前只算最大的那一组 —— 界面上 Git 有 4 份、两两相同，
+                # 却只报了 1 份的空间（漏掉另一对）。
+                for v in identical:
+                    vv = sorted(v, key=lambda x: -x["size"])
+                    reclaim += sum(it["size"] for it in vv[1:])
             groups.append({
                 "key": key,
-                "name": items[0].name,
-                "company": items[0].company,
-                "items": [pi.to_dict() for pi in
-                          sorted(items, key=lambda x: x.dir)],
-                "copies": len(items),
+                "name": installs[0]["product"],
+                "company": installs[0]["company"],
+                "items": [{
+                    "dir": it["dir"], "exe": it["exe"],
+                    "product": it["product"], "company": it["company"],
+                    "version": it["version"], "files": it["files"],
+                    "size": it["size"], "parts": it["parts"],
+                    "is_pkg": False, "pkg_reason": "",
+                    "kind": kind, "note": note,
+                    "mirror": is_pkg_mirror(it["dir"]),
+                    "embedded": is_embedded_runtime(it["dir"]),
+                } for it in installs],
+                "copies": len(installs),
                 "versions": versions,
-                "same_content": bool(identical),
-                "identical_sets": [[p.dir for p in v] for v in identical],
+                "same_content": bool(identical_all),
+                "identical_sets": [[it["dir"] for it in v] for v in identical],
+                # 仅用于界面标注「与他份相同」；执行路径只认 identical_sets
+                "identical_all": [[it["dir"] for it in v]
+                                  for v in identical_all],
                 "reclaim": reclaim,
-                "danger": any(is_danger(pi.dir) for pi in items),
+                "kind": kind,
+                "note": note,
+                "danger": any(is_system_prog_dir(it["dir"]) for it in installs),
+                "mirror": all(is_pkg_mirror(it["dir"]) for it in installs),
+                "embedded": any(is_embedded_runtime(it["dir"])
+                                for it in installs),
             })
-        groups.sort(key=lambda g: (-g["copies"], -len(g["items"])))
+        # 能处理的排前面；系统组件沉底但仍可见（当清单看）
+        groups.sort(key=lambda g: (bool(g["kind"] == "generic"),
+                                   -g["reclaim"], -g["copies"],
+                                   -len(g["items"])))
         return groups
 
     # ------------------------------------------------------------ 视频归集
@@ -733,6 +1074,8 @@ class Scanner(object):
                 "tail_scope": opts.get("tail_scope"),
                 "use_cache": opts.get("use_cache", True),
                 "workers": opts.get("workers", 1),
+                # v2.5：重算模式强制 no_io（见 rebuild 的注释）
+                "no_io": bool(opts.get("no_io")),
             }
             va = VideoAnalyzer(self.lib, self.log, cfg, self._stop, self._set)
             self._set(phase="video", message="视频归集分析…")
@@ -767,11 +1110,21 @@ class Scanner(object):
 
     # ------------------------------------------------------------ 落库
 
-    def _persist(self, recs):
+    def _persist(self, recs, mark_missing=True, only_dirty=False, dirs=None):
+        """回写指纹库。
+
+        only_dirty=True 用于**中途**落库（每 PERSIST_INTERVAL 秒一次）：
+        只写这一轮算出了新指纹、还没写过库的记录，且绝不标 missing ——
+        中途的 recs 只覆盖已经遍历到的部分，拿它标 missing 会把还没走到的
+        历史记录全打成"已移走"。
+        """
         by_vol = {}
         for r in recs:
-            if r.serial:
-                by_vol.setdefault(r.serial, []).append(r)
+            if not r.serial:
+                continue
+            if only_dirty and (r.saved or not r.sample):
+                continue
+            by_vol.setdefault(r.serial, []).append(r)
         for serial, items in by_vol.items():
             present = set()
             for r in items:
@@ -781,11 +1134,53 @@ class Scanner(object):
                 self.lib.upsert(serial, r.path, r.name, r.ext, r.size,
                                 r.mtime, r.inode, r.nlink, r.sample,
                                 r.full, r.kind)
-            try:
-                self.lib.mark_missing(serial, present)
-            except Exception:
-                pass
+                r.saved = True
+            if not only_dirty:
+                try:
+                    self.lib.mark_missing(serial, present)
+                except Exception:
+                    pass
+        # 目录名册：让"用扫描记录重算"能还原出和实扫一样的目录树（含空目录）
+        if dirs and not only_dirty:
+            for serial, paths in dirs.items():
+                try:
+                    self.lib.put_dirs(serial, paths)
+                except Exception:
+                    pass
         self.lib.commit()
+
+    def _persist_loop(self, recs):
+        """后台定时落库：采样阶段可能跑一两个小时，中途停止不能全丢。
+
+        踩过的坑：v2.3 只在阶段 5 落一次库，用户在 90% 处点停止，
+        三个多小时算出来的采样指纹一条没留下，下次还得从头再来。
+        """
+        while not self._persist_stop.wait(PERSIST_INTERVAL):
+            try:
+                self._persist(recs, mark_missing=False, only_dirty=True)
+            except Exception as e:
+                self.log("中途落库失败（不影响扫描）：%s" % e)
+
+    def _persist_start(self, recs):
+        self._persist_stop.clear()
+        t = threading.Thread(target=self._persist_loop, args=(recs,))
+        t.daemon = True
+        t.start()
+        self._persist_thread = t
+
+    def _persist_finish(self, recs=None):
+        self._persist_stop.set()
+        # 停止时最后那批（可能上千条）还没到 45 秒周期，必须补一次，
+        # 否则"跑到 90% 点停止"就又白算了 —— 这正是 v2.3 的老毛病。
+        if recs is not None:
+            try:
+                self._persist(recs, mark_missing=False, only_dirty=True)
+            except Exception as e:
+                self.log("收尾落库失败：%s" % e)
+        t = self._persist_thread
+        if t is not None:
+            t.join(timeout=5)
+        self._persist_thread = None
 
 
 def is_drive_root(p):

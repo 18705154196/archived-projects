@@ -280,7 +280,7 @@ h1{font-size:14.5px;margin:0;letter-spacing:.2px;display:flex;align-items:center
 <div class="app">
   <aside class="side">
     <div>
-      <h1>文件去重 <span class="tag">v2.1</span></h1>
+      <h1>文件去重 <span class="tag">v2.9</span></h1>
       <div class="sub">单文件 · 整个文件夹 · 程序安装<br>离线运行，删除一律进回收站</div>
     </div>
 
@@ -338,6 +338,11 @@ h1{font-size:14.5px;margin:0;letter-spacing:.2px;display:flex;align-items:center
         onclick="startScan()">开始扫描</button>
       <button class="sm" id="btnstop" style="width:100%;margin-top:6px"
         onclick="stopScan()" disabled>停止</button>
+      <button class="sm" id="btnrb" style="width:100%;margin-top:6px;display:none"
+        onclick="rebuildScan()">用上次扫描记录重算（不读盘）</button>
+      <button class="sm" id="btnrf" style="width:100%;margin-top:6px;display:none"
+        onclick="refreshCheck()">刷新核对（在工具外删过文件后用）</button>
+      <div class="sub" id="rbinfo" style="margin:4px 0 0"></div>
       <div class="bar"><i id="pbar"></i></div>
       <div class="sub" id="ptext" style="margin:0">就绪</div>
     </div>
@@ -362,7 +367,7 @@ h1{font-size:14.5px;margin:0;letter-spacing:.2px;display:flex;align-items:center
       <div class="tab" id="tab-progs" onclick="switchTab('progs')">
         程序安装 <span class="n" id="n-progs">0</span></div>
       <div class="tab" id="tab-videos" onclick="switchTab('videos')">
-        视频归集 <span class="n" id="n-videos">0</span></div>
+        视频图片 <span class="n" id="n-videos">0</span></div>
       <span style="flex:1"></span>
       <button class="sm" onclick="selAll(1)">全选</button>
       <button class="sm" onclick="selAll(0)">清空</button>
@@ -371,6 +376,27 @@ h1{font-size:14.5px;margin:0;letter-spacing:.2px;display:flex;align-items:center
 
     <div class="stats" id="summary"></div>
     <div id="notice"></div>
+    <!-- v2.10：重复文件列表的排序 / 种类筛选。用户全选前要先"只看一类"，
+         光靠大小排序一眼分不出 archive / doc / 图片。 -->
+    <div id="filetools" style="display:none;align-items:center;gap:8px;
+      margin:0 0 10px 0;font-size:12px;color:var(--muted2);flex-wrap:wrap">
+      <span>排序</span>
+      <select id="fsort" style="width:188px" onchange="onListOpt()">
+        <option value="size">大小（大 → 小）</option>
+        <option value="kind">种类（同类挨在一起）</option>
+        <option value="count">重复份数（多 → 少）</option>
+        <option value="reclaim">可回收空间（多 → 少）</option>
+      </select>
+      <span>种类</span>
+      <select id="fkind" style="width:190px" onchange="onListOpt()">
+        <option value="">全部种类</option>
+      </select>
+      <span id="flistinfo"></span>
+      <button class="sm" id="btnselkind" onclick="selKind()"
+        style="display:none">全选这一种类</button>
+      <button class="sm" id="btnunsort" onclick="resetListOpt()"
+        style="display:none">恢复默认</button>
+    </div>
     <div id="list"><div class="empty">还没有扫描结果<br>
       在左边选好位置，点「开始扫描」</div></div>
   </main>
@@ -379,7 +405,8 @@ h1{font-size:14.5px;margin:0;letter-spacing:.2px;display:flex;align-items:center
 <div class="dock">
   <div class="info" id="selinfo">未选择任何组</div>
   <span id="dock-base" style="display:flex;align-items:center;gap:10px">
-    <select id="mode" style="width:172px" onchange="render()">
+    <select id="mode" style="width:196px" onchange="render()">
+      <option value="keep_smart">智能保留（优先程序包内，避开整理输出）</option>
       <option value="keep_shortest">保留路径最短的一份</option>
       <option value="keep_newest">保留修改时间最新</option>
       <option value="keep_oldest">保留修改时间最早</option>
@@ -388,8 +415,9 @@ h1{font-size:14.5px;margin:0;letter-spacing:.2px;display:flex;align-items:center
     <button class="pri" onclick="execNow(false)" id="btnexec" disabled>执行去重</button>
   </span>
   <span id="dock-video" style="display:none;align-items:center;gap:8px">
-    <select id="vaction" style="width:196px" onchange="onVAction(this.value)">
+    <select id="vaction" style="width:216px" onchange="onVAction(this.value)">
       <option value="export_only">动作 D：仅导出清单</option>
+      <option value="keep_one">保留一份（其余移入回收站）</option>
       <option value="clean_incomplete">动作 A：清理未完整</option>
       <option value="clean_ads">动作 B：只清理广告</option>
       <option value="clean_folder">动作 C：清理整个文件夹</option>
@@ -410,10 +438,13 @@ h1{font-size:14.5px;margin:0;letter-spacing:.2px;display:flex;align-items:center
 
 <script>
 let S = {tab:'files', data:{files:[],dirs:[],progs:[],videos:[]}, sel:new Set(),
-         stats:{}, busy:false, showAll:false,
+         psel:new Set(),        /* v2.8：程序安装页里「程序目录内的重复文件」的勾选 */
+         keep:{},               /* v2.6：用户手选的保留份，group key -> 路径 */
+         stats:{}, busy:false, showAll:false, rfWasRunning:false,
          /* ---------- v2.1 视频归集（与上面三个 Tab 完全隔离） ---------- */
          vsel:new Set(),        // 勾选的视频组 id（不用下标：深度校验后组 id 会重排）
          vparts:new Set(),      // 逐条勾选的份（动作 A/B 用，存 part id）
+         vkeep:{},              // v2.6：只读组「保留这份」，组 id -> 份 id
          vadpick:new Set(),     // 逐条勾选的广告（动作 B，存广告路径）
          vopen:new Set(),       // 展开的组 id
          vads:new Set(),        // 展开了广告明细的份 id
@@ -425,7 +456,12 @@ let S = {tab:'files', data:{files:[],dirs:[],progs:[],videos:[]}, sel:new Set(),
          vnoref_n:0,            // 无参照组数（R4）
          vplan:null,            // 上一次干跑预览的结果（token / plan_id / items）
          vbusy:false,
-         workerTouched:false};  // 用户手选过线程后，自动建议不再覆盖
+         workerTouched:false,  // 用户手选过线程后，自动建议不再覆盖
+         /* ---------- v2.10 列表排序 / 种类筛选 ---------- */
+         fsort:'size',          // size | kind | count | reclaim
+         fkind:'',              // 空 = 全部种类
+         selBy:{files:null,dirs:null,progs:null}, // 各 Tab 各自的勾选集合
+         stateFail:0};          // 连续拿不到 /api/state 的次数
 const $ = id => document.getElementById(id);
 
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
@@ -491,10 +527,8 @@ function roots(){
 }
 
 /* ---------- 扫描 ---------- */
-async function startScan(){
-  const rs = roots();
-  if(!rs.length){ alert('请先选择要扫描的磁盘或目录'); return; }
-  const cfg = {
+function scanCfg(){
+  return {
     min_size: (+$('minsize').value||0)*1024,
     workers: +$('workers').value,
     use_cache: $('usecache').checked,
@@ -506,8 +540,14 @@ async function startScan(){
     dir_min_bytes: (+$('dirbytes').value||0)*1024,
     skip_dirs: ($('skip').value||'').split('\n').map(s=>s.trim()).filter(Boolean),
   };
+}
+
+async function startScan(){
+  const rs = roots();
+  if(!rs.length){ alert('请先选择要扫描的磁盘或目录'); return; }
+  const cfg = scanCfg();
   $('btnscan').disabled=true; $('btnstop').disabled=false;
-  S.sel.clear(); S.data={files:[],dirs:[],progs:[],videos:[]};
+  clearSelAll(); S.data={files:[],dirs:[],progs:[],videos:[]};
   S.vsel.clear(); S.vparts.clear(); S.vadpick.clear(); S.vopen.clear();
   S.vplan=null; S.vmulti=[]; S.vmultiOpen=false; S.vnoref_n=0; S.vfilter='all';
   $('list').innerHTML='<div class="empty">扫描中，请稍候…</div>';
@@ -516,7 +556,37 @@ async function startScan(){
     body:JSON.stringify({roots:rs,cfg})})).json();
   if(!r.ok){ alert(r.error||r.msg||'启动失败'); $('btnscan').disabled=false; }
 }
+
+/* v2.4：不重扫，用库里已有的核对记录 + 目录清单重算三层结果。
+   全盘扫描在 4TB 机械盘上两个多小时，改了识别规则不该让用户再等一遍。 */
+async function rebuildScan(){
+  const info = S.rb||{};
+  if(!confirm('用上次的扫描记录重算，一个字节都不读盘。\n\n'
+    +'扫描范围：'+((info.roots||[]).join('、')||'—')+'\n'
+    +'记录时间：'+(info.ts||'—')+'\n'
+    +'核对记录：'+(info.files||0)+' 条\n\n'
+    +(info.note?('说明：'+info.note+'\n\n'):'')
+    +'视频图片按库内已核对的记录离线分组（没核对过的视频不参与，绝不读盘）。\n继续吗？')) return;
+  const cfg = scanCfg();
+  $('btnscan').disabled=true; $('btnstop').disabled=false;
+  clearSelAll(); S.data={files:[],dirs:[],progs:[],videos:[]};
+  S.vsel.clear(); S.vparts.clear(); S.vadpick.clear(); S.vopen.clear();
+  $('list').innerHTML='<div class="empty">正在用扫描记录重算…</div>';
+  const r = await (await fetch('/api/rebuild',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({cfg})})).json();
+  if(!r.ok){ alert(r.error||r.msg||'无法重算'); $('btnscan').disabled=false; }
+}
+
 async function stopScan(){ await fetch('/api/stop',{method:'POST'}); }
+
+async function refreshCheck(){
+  if(S.busy) return;
+  const r = await (await fetch('/api/refresh',{method:'POST',
+    headers:{'Content-Type':'application/json'}, body:'{}'})).json();
+  if(!r.ok){ alert(r.msg || '刷新失败'); return; }
+  S.rfWasRunning = true;    // 完成提示由 poll 检测 running→false 时给
+}
 
 let pollT=null;
 async function poll(){
@@ -529,18 +599,80 @@ async function poll(){
       ? (p.message||'处理中') + (p.total? `  ${p.done}/${p.total}`:'')
       : (s.stats && s.stats.scanned ? '扫描完成' : '就绪');
     $('pbar').style.width = (p.total? Math.min(100, p.done/p.total*100):0) + '%';
+    // 刷新核对的进度与完成提示（后台线程跑，/api/state 照常轮询）
+    const rf = s.refresh || {};
+    if (rf.running) {
+      $('ptext').textContent = `刷新核对中 ${rf.done||0}/${rf.total||0}（只核对存在性，不读内容）`;
+    } else if (S.rfWasRunning && rf.last) {
+      S.rfWasRunning = false;
+      const L = rf.last;
+      if (L.ok === false) {
+        alert(L.error || '刷新核对出错，详见运行日志');
+      } else if (!L.gone_files && !L.gone_dirs) {
+        alert(`核对完成（${L.seconds}s）：核对 ${L.checked} 条路径，\n没有发现外部删除，列表无需调整。`);
+      } else {
+        alert(`核对完成（${L.seconds}s）：\n`
+          +`消失 ${L.gone_files} 个文件 / ${L.gone_dirs} 个目录，剔除 ${L.dropped} 组。\n\n`
+          +`现在剩：文件 ${L.file_groups} 组 / 目录 ${L.dir_groups} 组 / 程序 ${L.prog_groups} 组`);
+      }
+    }
+    /* v2.10：执行与"执行后同步"的进度。全选 5.7 万组要跑一个多小时，
+       没有这两行用户只会看到界面不动、硬盘不响，只能怀疑卡死。 */
+    const ex = s.exec || {}, sy = s.sync || {};
+    if(!s.busy && ex.running){
+      $('ptext').textContent = `执行中：第 ${ex.done||0}/${ex.total||0} 组`
+        + `（每组留一份，其余移入回收站）`;
+      $('pbar').style.width = (ex.total? Math.min(100, ex.done/ex.total*100):0) + '%';
+    } else if(!s.busy && sy.running){
+      $('ptext').textContent = `执行后同步：${sy.stage||'收尾'}`
+        + (sy.total? ` ${sy.done||0}/${sy.total}` : '');
+    }
     if(s.logs && s.logs.length){
       const l=$('log'); const atBottom = l.scrollHeight-l.scrollTop-l.clientHeight<30;
       l.textContent = s.logs.join('\n');
       if(atBottom) l.scrollTop = l.scrollHeight;
     }
     if(s.db) $('dbinfo').textContent = `核对记录 ${s.db.files} 条 / ${s.db.volumes} 块盘`;
+    // 重算入口：库里留着上次的扫描范围时才露出来
+    if(s.rebuild){
+      S.rb = s.rebuild;
+      const b=$('btnrb'), i=$('rbinfo');
+      if(b){
+        const can = !!s.rebuild.ok && !s.busy;
+        b.style.display = can ? 'block' : 'none';
+        b.disabled = !can;
+        i.textContent = can
+          ? `上次扫描：${(s.rebuild.roots||[]).join('、')} · ${s.rebuild.ts}`
+          : '';
+      }
+    }
     if(s.counts && typeof s.counts.videos==='number')
       $('n-videos').textContent = s.counts.videos;
-    $('btnscan').disabled = !!s.busy;
+    const syncNow = !!sy.running;
+    $('btnscan').disabled = !!s.busy || syncNow;
     $('btnstop').disabled = !s.busy;
+    if(!syncNow && !S.execBusy) $('btnexec').disabled = !selCount();
+    S.stateFail = 0;
+    // 刷新核对入口：有核对结果且空闲时才露出来（外部改动后手动触发）
+    {
+      const rf = $('btnrf');
+      if (rf) {
+        const c = s.counts || {};
+        const has = (c.files||0)+(c.dirs||0)+(c.progs||0)+(c.videos||0) > 0;
+        rf.style.display = (has && !s.busy) ? 'block' : 'none';
+        rf.disabled = !!s.busy;
+      }
+    }
     if(s.seq !== S.seq){ S.seq = s.seq; await loadAll(); }
-  }catch(e){}
+  }catch(e){
+    /* 进程退出后 fetch 会一直失败，以前这里 catch 一吞，界面就静止在
+       最后一帧上 —— 看起来像"卡住"，其实是工具已经不在了。 */
+    S.stateFail = (S.stateFail||0) + 1;
+    if(S.stateFail === 3){
+      $('ptext').textContent = '连不上工具进程（可能已退出）：页面不会再更新，请重新打开工具';
+      $('btnscan').disabled = true; $('btnexec').disabled = true;
+    }
+  }
   clearTimeout(pollT); pollT=setTimeout(poll, 900);
 }
 
@@ -556,7 +688,8 @@ async function loadAll(){
   S.stats = rv.stats || S.stats;        // 服务端给的是同一份统计，取谁都一样
   S.vmulti = rv.multi_main||[];
   S.vnoref_n = rv.noref_groups||0;
-  S.sel.clear(); S.vsel.clear(); S.vparts.clear(); S.vadpick.clear();
+  S.sel.clear(); S.psel.clear(); S.vsel.clear(); S.vparts.clear(); S.vadpick.clear();
+  S.keep = {};          /* v2.8：执行/重载后结果集重排，上一轮手选不能残留 */
   S.vplan = null;
   // 组 id 会在深度校验/执行后重排，展开态只保留仍然存在的
   const alive = new Set(S.data.videos.map(g=>g.id));
@@ -565,8 +698,20 @@ async function loadAll(){
 }
 
 /* ---------- 渲染 ---------- */
+/* v2.10：三个 Tab 的下标空间互不相干，各自存一份勾选。
+   以前切 Tab 一律 S.sel.clear()：用户全选完切到「视频图片」看一眼再回来，
+   勾选全没了（2026-12-12 实际投诉）。清空的时机应该是"重新扫描/重算"。 */
+function clearSelAll(){
+  Object.keys(S.selBy||{}).forEach(k=>{ const x=S.selBy[k]; if(x) x.clear(); });
+  S.sel.clear(); S.psel.clear();
+}
+
 function switchTab(t){
-  S.tab=t; S.sel.clear(); S.showAll=false;
+  if(S.selBy[S.tab]!==S.sel) S.selBy[S.tab]=S.sel;
+  S.tab=t;
+  if(!S.selBy[t]) S.selBy[t]=new Set();
+  S.sel=S.selBy[t];
+  S.showAll=false;
   // 注意：切 Tab 只清「三个旧 Tab 的下标选择」，不清任何 S.data，也**不清
   // S.vsel**（用户在视频 Tab 勾好的东西，切走再切回来不能丢）。
   ['files','dirs','progs','videos'].forEach(k=>$('tab-'+k).classList.toggle('on',k===t));
@@ -579,18 +724,28 @@ function switchTab(t){
 
 function summary(){
   const st=S.stats||{};
-  const f=S.data.files.length, d=S.data.dirs.length, p=S.data.progs.length;
+  /* v2.8：落在程序目录内部的重复不再算在「重复文件」里 —— 两栏各管各的，
+     数字也必须各管各的，否则用户会拿「重复文件可回收」去对「重复文件」的条数，
+     对不上就以为工具算错了。 */
+  const ipN = (st.inprog_groups!=null) ? st.inprog_groups
+            : (S.data.files||[]).filter(g=>g.in_prog).length;
+  const ipB = (st.reclaim_inprog!=null) ? st.reclaim_inprog
+            : (S.data.files||[]).filter(g=>g.in_prog).reduce((a,g)=>a+(g.reclaim||0),0);
+  const f=S.data.files.length - ipN, d=S.data.dirs.length, p=S.data.progs.length;
   const v=S.data.videos.length;
   /* v2.2 S3：「只读提示」是**独立一位**，既不并入「视频可回收」，也不绿色高亮。
      颜色是承诺：视频可回收里的数字必须真能删；只读组一个字节都删不了，
      混进同一个数字里就是让用户以为点了就能省下那些空间。 */
   const roN = st.video_readonly_groups||0, roB = st.video_readonly_bytes||0;
-  $('n-files').textContent=f; $('n-dirs').textContent=d; $('n-progs').textContent=p;
+  $('n-files').textContent=f; $('n-dirs').textContent=d;
+  // 程序安装页的条数 = 同一程序多装 + 程序目录内的重复文件
+  $('n-progs').textContent=p + ipN;
   $('n-videos').textContent=v;
   const items=[
     ['扫描文件', (st.scanned||0).toLocaleString()],
     ['目录', (st.dirs||0).toLocaleString()],
-    ['重复文件可回收', hs(st.reclaim_files)],
+    ['重复文件可回收', hs((st.reclaim_files||0) - ipB),
+     ipN?('已扣掉程序目录内的 '+ipN+' 组（' + hs(ipB) + '），那部分在「程序安装」页'):''],
     ['重复文件夹可回收', hs(st.reclaim_dirs)],
     // 裁定 S1：组级「视频可回收」= 可勾选且非 keeper 的份占用之和（用户视角：
     // "我勾上能省多少"）；而动作真正会删多少在预览弹层里按动作级单独算，
@@ -599,7 +754,7 @@ function summary(){
      '按可勾选份计，实际释放以预览为准'],
     // v2.2 S3：独立位（中性灰、绝不并入上一格）
     ['只读提示', roN?(roN+' 组 / '+hs(roB)):'—',
-     '仅供参考，不可一键清理', roN?'ro':''],
+     '来自合集/剧集夹；各份完全一致的组可选「保留一份」', roN?'ro':''],
     ['未完整份数', (st.video_incomplete||0)],
     ['受保护跳过', (st.video_protected_skip||0)],
     // PRD 6.1 的汇总条线框里没有「多正片夹」这一格（视频可回收 │ 只读提示 │
@@ -614,8 +769,8 @@ function summary(){
   let notice='';
   if(st.bait) notice += `<div class="hint" style="margin-bottom:10px">检测到 ${st.bait} 个终端防护诱饵文件（!!! 开头），已自动排除在处置清单外，不会被误删。</div>`;
   if(S.tab==='files'){
-    // v2.1 的预期变更：视频不再出现在这一页。不说明的话用户会以为工具漏了视频。
-    notice += `<div class="hint blue" style="margin-bottom:10px">视频文件已交由「视频归集」处理，本页不含视频。</div>`;
+    // v2.5：图片的重复就在本页（kind 标签区分视频/图片）；视频按内容完整度另判定
+    notice += `<div class="hint blue" style="margin-bottom:10px">图片的重复已列在本页（导出清单里有类型列）；视频走「视频图片」页签，按内容完整度判定，不看名字也不看大小。</div>`;
   }
   if(st.video_error) notice += `<div class="hint" style="margin-bottom:10px">视频归集这一轮没跑起来（${esc(st.video_error)}），其它三类结果不受影响。</div>`;
   if(st.reclaim_video===0 && v && S.tab==='videos'){
@@ -623,11 +778,22 @@ function summary(){
   }
   if(roN && S.tab==='videos'){
     // 只读组的解释放在提示条里，同样不并入可回收那一段
-    notice += `<div class="hint vro" style="margin-bottom:10px">其中 ${roN} 组是<b>只读提示</b>（${hs(roB)}，来自合集/剧集文件夹）：工具不判断哪份是正片，所以只报告、只导出，<b>不提供一键清理</b>，请手动确认后自行处理。</div>`;
+    notice += `<div class="hint vro" style="margin-bottom:10px">其中 ${roN} 组是<b>只读提示</b>（${hs(roB)}，来自合集/剧集文件夹）：合集夹里各集是否都是正片，工具不判断。
+      <b>各份内容完全一致的组现在可以直接处置</b>：把动作切到「保留一份（其余移入回收站）」，
+      展开后在那份上点「保留这份」即可；其余组只能导出清单后手动确认。</div>`;
   }
   if(S.tab==='videos' && st.video_io_budget_hit){
     // 必须让用户知道"这次结果是不完整的"，否则会把「片段核对」当成最终结论
     notice += `<div class="hint" style="margin-bottom:10px">还有 ${st.video_io_budget_hit} 组没核完（读盘预算用尽，只做到「片段核对」），结果不算最终结论，可点「深度校验」补核。</div>`;
+  }
+  if(S.tab==='progs'){
+    // 程序安装没有"安全的默认答案"：两份内容一模一样，也可能一份是
+    // WorkBuddy 自带的、一份是那个项目自带的运行环境（实扫里 novelai 的
+    // py310 有 4.9GB，删了项目就起不来）。删哪一份只有用户知道，不预选。
+    notice += `<div class="hint blue" style="margin-bottom:10px">这是<b>事实清单</b>，不是清理建议：两份内容一样，也可能一份是某个软件自带的运行环境（python / git / jre / node）。所以本页<b>不预选任何组</b>，请看清路径、确认用不到再勾。</div>`;
+  }
+  if(st.rebuilt){
+    notice += `<div class="hint blue" style="margin-bottom:10px">本轮是<b>用上次的扫描记录重算</b>的，没有重新读盘：文件内容沿用当时的核对结果${st.with_full?`（其中 ${(st.with_full||0).toLocaleString()} 个做过全量校验）`:''}${st.dirs_exact?'':'；这个库是旧版扫描留下的，没有目录清单，「重复文件夹」的判定会略宽、可回收可能多算一点'}。视频图片按库内已核对的记录离线分组${st.video_no_fp?`（另有 ${(st.video_no_fp||0).toLocaleString()} 个视频当时没核对过，本轮不参与分组；点「深度校验」可补核）`:''}。</div>`;
   }
   notice += `<div class="hint blue" style="margin-bottom:10px">三类结果可能有重叠：整个文件夹重复时，里面的文件也会出现在「重复文件」里。建议先处理文件夹，再处理剩余文件。</div>`;
   $('notice').innerHTML = notice;
@@ -636,6 +802,8 @@ function summary(){
 function render(){
   summary();
   const t=S.tab;
+  // v2.10：排序/种类筛选只对「重复文件」这一栏有意义
+  const ft=$('filetools'); if(ft) ft.style.display = (t==='files')?'flex':'none';
   if(t==='files') renderFiles();
   else if(t==='dirs') renderDirs();
   else if(t==='videos') renderVideos();
@@ -656,40 +824,187 @@ function orderFor(a, mode){
 }
 function curMode(){ return $('mode').value; }
 
-function renderFiles(){
-  const d=S.data.files;
-  if(!d.length){ $('list').innerHTML='<div class="empty">没有发现重复文件</div>'; return; }
-  const lim = S.showAll? d.length : 200;
+/* v2.6：这组要保留哪一份。
+   优先级：用户点过「保留这一份」> 服务端的智能建议（keep_smart）> 按策略排序第一。
+   排序与判定全部由服务端 util.pick_keeper 同一套规则算好，前端只挑不重算。 */
+function keeperOf(g){
+  const ov = S.keep[g.key];
+  if(ov && (g.files||[]).some(f=>f.path===ov)) return ov;
+  if(curMode()==='keep_smart' && g.keeper
+     && (g.files||[]).some(f=>f.path===g.keeper)) return g.keeper;
+  const arr = orderFor(g.files||[], curMode());
+  return arr.length ? arr[0].path : '';
+}
+/* 点某一行上的「保留这份」：整组处理时留它，其余移入回收站 */
+function setKeep(i, path){
+  const g = S.data.files[i];
+  if(!g) return;
+  S.keep[g.key] = path;
+  renderFiles();
+  updateDock();
+}
+
+/* v2.8：单个文件组的 HTML —— 「重复文件」页与「程序安装」页共用同一份渲染。
+   两页的差别只有三处：勾选集合（S.sel / S.psel）、勾选回调（pick / ppick）、
+   组头标签。i 永远是它在 S.data.files 里的**原始下标**，执行请求按这个下标
+   走后端，所以"页面里过滤了、下标还是对的"。 */
+function fileGroupHtml(g, i, selSet, picker, tags){
   const mode = curMode();
+  const cls = (g.danger||g.in_prog)?'grp danger':'grp';
+  tags = tags || [];
+  // v2.6：保留那份钉在最上面，其余按当前策略排 —— 用户一眼看到"删哪些、留哪份"
+  const kp = keeperOf(g);
+  const arr = orderFor(g.files||[], mode);
+  const ordered = kp
+    ? [arr.find(f=>f.path===kp), ...arr.filter(f=>f.path!==kp)].filter(Boolean)
+    : arr;
+  /* v2.8：用户手选保留时，如果留下的是"程序外那份"、而要删的里面有程序目录
+     内的份 —— 程序执行时会缺这个文件。不拦（用户有权决定），但必须说出来，
+     否则这条路径就是静默的。只在程序安装页（有 in_prog 的组）提示。 */
+  const chosenObj = S.keep[g.key] ? ordered.find(f=>f.path===S.keep[g.key]) : null;
+  const progInside = (g.files||[]).filter(f=>f.prog);
+  const riskyKeep = !!(chosenObj && !chosenObj.prog && progInside.length);
+  return `<div class="${cls}" id="g${i}">
+    <div class="gh" onclick="toggle(${i})">
+      <input type="checkbox" ${(selSet&&selSet.has(i))?'checked':''}
+        onclick="event.stopPropagation();${picker}(${i},this.checked)">
+      <span class="sz">${esc(g.size_h)}</span>
+      <span class="meta"><span>${g.count} 份</span>${tags.join('')}
+        <span style="color:var(--muted2)">可回收 ${esc(g.reclaim_h)}</span></span>
+      <span class="chev">▶</span>
+    </div>
+    <div class="paths">${ordered.map((f,j)=>{
+      const isK = (f.path===kp);
+      const mine = (S.keep[g.key]===f.path);
+      return `<div class="p">
+        <span class="pp" title="${esc(f.path)}">${esc(f.path)}</span>
+        ${f.prog?`<span class="ps" style="color:var(--muted2)" title="在「${esc(f.prog)}」程序目录内，这份是程序在用的">程序包内</span>`:''}
+        ${isK?`<span class="ps keep"${mine&&riskyKeep
+              ?' style="color:var(--danger)" title="程序内那份会被移入回收站，程序运行时可能缺这个文件"'
+              :''}>保留${mine?(riskyKeep?'（你选的 · 删了程序内那份）':'（你选的）'):''}</span>`
+             :`<button class="sm" data-kp="${i}" data-kpath="${esc(f.path)}"
+                title="选它作为保留的一份，其余移入回收站">保留这份</button>`}
+        <span class="ps">${esc(f.mtime?new Date(f.mtime*1000).toLocaleDateString():'')}</span>
+        <button class="sm" data-reveal="${esc(f.path)}">位置</button>
+      </div>`;}).join('')}</div>
+  </div>`;
+}
+
+/* v2.10：排序 / 种类筛选 —— 全选前要先看清"某一类"里都是什么。
+   服务端给的顺序永远是"按大小降序"，这里只在前端重排，不动任何结果集下标。 */
+function fileSortCmp(a, b){
+  const A = a[0], B = b[0];
+  const bySize = (B.size||0) - (A.size||0);
+  const kA = String(A.kind||'other'), kB = String(B.kind||'other');
+  if(S.fsort==='kind'){
+    const c = kA.localeCompare(kB);
+    return c || bySize || String(A.key||'').localeCompare(String(B.key||''));
+  }
+  if(S.fsort==='count'){
+    return ((B.count||0)-(A.count||0)) || bySize;
+  }
+  if(S.fsort==='reclaim'){
+    return ((B.reclaim||0)-(A.reclaim||0)) || bySize;
+  }
+  return bySize;
+}
+
+function filePool(){
+  const d = S.data.files;
+  const all = [];
+  d.forEach((g,i)=>{ if(!g.in_prog) all.push([g,i]); });
+  const pool = S.fkind
+    ? all.filter(([g])=>String(g.kind||'other')===S.fkind)
+    : all;
+  pool.sort(fileSortCmp);
+  return {pool, ipN: d.length - all.length, allN: all.length};
+}
+
+function syncKindOptions(){
+  const sel = $('fkind');
+  if(!sel) return;
+  const cnt = {};
+  (S.data.files||[]).forEach(g=>{
+    if(g.in_prog) return;
+    const k = String(g.kind||'other');
+    cnt[k] = (cnt[k]||0)+1;
+  });
+  const keys = Object.keys(cnt).sort((x,y)=>cnt[y]-cnt[x] || x.localeCompare(y));
+  const cur = S.fkind;
+  sel.innerHTML = '<option value="">全部种类</option>' + keys.map(k=>
+    `<option value="${esc(k)}">${esc(k)}（${cnt[k]} 组）</option>`).join('');
+  if(cur && cnt[cur]!=null) sel.value = cur;
+  else { sel.value = ''; S.fkind = ''; }
+}
+
+function onListOpt(){
+  if($('fsort')) S.fsort = $('fsort').value || 'size';
+  if($('fkind')) S.fkind = $('fkind').value || '';
+  render();
+}
+
+function resetListOpt(){
+  S.fsort='size'; S.fkind='';
+  if($('fsort')) $('fsort').value='size';
+  if($('fkind')) $('fkind').value='';
+  render();
+}
+
+/* 只勾选"当前筛选出来的这一种类"。只是勾选，真要删还得点「执行去重」。 */
+function selKind(){
+  const {pool} = filePool();
+  if(!pool.length) return;
+  const label = S.fkind || '当前筛选';
+  if(!confirm(`把「${label}」这一类共 ${pool.length} 组全部勾上？\n\n`
+      + `勾选不会删任何文件；点「执行去重」才按保留策略每组留一份、其余移入回收站。`))
+    return;
+  S.sel.clear();
+  pool.forEach(([g,i])=>S.sel.add(i));
+  render(); updateDock();
+}
+
+function renderFiles(){
+  const ft = $('filetools');
+  if(ft) ft.style.display = 'flex';
+  syncKindOptions();
+  const {pool, ipN, allN} = filePool();
+  if(!pool.length){
+    $('list').innerHTML = '<div class="empty">'
+      + (S.fkind ? `「${esc(S.fkind)}」这一类没有重复文件`
+                 : '没有发现重复文件')
+      + (ipN?`<br><span style="font-size:12px">另 ${ipN} 组在程序目录内部，已归到「程序安装」页</span>`:'')
+      + '</div>';
+    const i0=$('flistinfo'); if(i0) i0.textContent = '';
+    const b0=$('btnselkind'); if(b0) b0.style.display='none';
+    return;
+  }
+  const lim = S.showAll ? pool.length : 200;
   let h='';
-  d.slice(0,lim).forEach((g,i)=>{
-    const cls = (g.danger||g.in_prog)?'grp danger':'grp';
+  if(ipN) h += `<div class="hint" style="margin-bottom:10px">另有 <b>${ipN}</b> 组重复位于程序安装目录内部
+    <span style="color:var(--muted2)">（删了可能让程序起不来，也可能只是别处复制出去的副本）</span>，
+    已移到 <b style="cursor:pointer;text-decoration:underline" onclick="switchTab('progs')">「程序安装」页</b> 处理 ›</div>`;
+  pool.slice(0,lim).forEach(([g,i])=>{
     const tags = [];
-    if(g.in_prog) tags.push(`<span class="tag amber" title="位于程序安装目录内部，删掉程序可能无法启动">在「${esc(g.in_prog)}」程序内</span>`);
     if(g.danger) tags.push('<span class="tag red">系统/程序目录 · 慎删</span>');
     if(g.zero) tags.push('<span class="tag gray">空文件</span>');
     tags.push(`<span class="tag gray">${esc(g.kind)}</span>`);
-    h += `<div class="${cls}" id="g${i}">
-      <div class="gh" onclick="toggle(${i})">
-        <input type="checkbox" ${S.sel.has(i)?'checked':''}
-          onclick="event.stopPropagation();pick(${i},this.checked)">
-        <span class="sz">${esc(g.size_h)}</span>
-        <span class="meta"><span>${g.count} 份</span>${tags.join('')}
-          <span style="color:var(--muted2)">可回收 ${esc(g.reclaim_h)}</span></span>
-        <span class="chev">▶</span>
-      </div>
-      <div class="paths">${orderFor(g.files, mode).map((f,j)=>{
-        return `<div class="p">
-          <span class="pp" title="${esc(f.path)}">${esc(f.path)}</span>
-          ${j===0?'<span class="ps keep">保留</span>':''}
-          <span class="ps">${esc(f.mtime?new Date(f.mtime*1000).toLocaleDateString():'')}</span>
-          <button class="sm" data-reveal="${esc(f.path)}">位置</button>
-        </div>`;}).join('')}</div>
-    </div>`;
+    h += fileGroupHtml(g, i, S.sel, 'pick', tags);
   });
-  if(d.length>lim) h+=`<div style="text-align:center;padding:14px">
-    <button onclick="S.showAll=true;render()">显示全部 ${d.length} 组</button></div>`;
+  if(pool.length>lim) h+=`<div style="text-align:center;padding:14px">
+    <button onclick="S.showAll=true;render()">显示全部 ${pool.length} 组</button></div>`;
   $('list').innerHTML=h;
+  const info = $('flistinfo');
+  if(info){
+    info.textContent = (S.fkind
+      ? `筛选出 ${pool.length} / ${allN} 组`
+      : `共 ${pool.length} 组`)
+      + (S.fsort==='kind' ? ' · 按种类排列' : '')
+      + (pool.length>lim ? `（下面先列 ${lim} 组）` : '');
+  }
+  const bk = $('btnselkind');
+  if(bk){ bk.style.display = S.fkind ? 'inline-block' : 'none'; }
+  const bu = $('btnunsort');
+  if(bu){ bu.style.display = (S.fkind || S.fsort!=='size') ? 'inline-block' : 'none'; }
 }
 
 function renderDirs(){
@@ -731,24 +1046,87 @@ function renderDirs(){
   $('list').innerHTML=h;
 }
 
+/* v2.8：程序目录内的重复文件分三档 —— 只有第一档能"安全地删"。
+   1 = 程序内一份 + 别处副本（留程序内那份、删外面副本）
+   2 = 全部在同一程序目录里（删一份可能让程序缺文件）
+   3 = 分属不同程序各一份（删任一份都会坏掉其中一个） */
+function progFileTier(g){
+  if(!g.prog_all) return 1;
+  return ((g.prog_names||[]).length <= 1) ? 2 : 3;
+}
+function progFileList(){
+  const out=[];
+  (S.data.files||[]).forEach((g,i)=>{ if(g.in_prog) out.push([g,i]); });
+  return out;
+}
+/* 只勾第一档：这一档是"别的工具把程序文件复制出去了"，删外面的副本不伤程序 */
+function selProgSafe(){
+  S.psel.clear(); S.sel.clear();
+  progFileList().forEach(([g,i])=>{ if(progFileTier(g)===1) S.psel.add(i); });
+  render();
+  vtoast(S.psel.size?('已勾选 '+S.psel.size+' 组「程序内有副本」，每组留一份、其余移入回收站')
+                    :'没有这一类的组');
+}
+
 function renderProgs(){
   const d=S.data.progs;
-  if(!d.length){ $('list').innerHTML=`<div class="empty">没有发现同一程序装了两份<br>
-    <span style="font-size:12px">（需要程序带有版本资源信息，绿色版/精简版可能识别不到）</span></div>`; return; }
+  const ip = progFileList();
+  if(!d.length && !ip.length){
+    $('list').innerHTML=`<div class="empty">没有发现同一程序装了两份<br>
+    <span style="font-size:12px">（需要程序带有版本资源信息，绿色版/精简版可能识别不到）</span></div>`;
+    return; }
   let h='';
+  if(ip.length){
+    const t1=ip.filter(([g])=>progFileTier(g)===1).length;
+    const t2=ip.filter(([g])=>progFileTier(g)===2).length;
+    const t3=ip.length-t1-t2;
+    h+=`<div class="hint blue" style="margin-bottom:12px">
+      <b>程序目录内的重复文件 ${ip.length} 组</b>
+      <span style="color:var(--muted2)">（以前混在「重复文件」里，v2.8 起归到本页）</span><br>
+      <span style="font-size:12px">① <b>${t1}</b> 组：程序里至少一份、别处还有副本 → 每组留一份（优先程序内那份），其余移入回收站<br>
+      　 <span style="color:var(--muted2)">若某组里程序内就有好几份互相同，删的会是程序内的多余副本 —— 一般只影响帮助文档/字体，勾了先看预览清单</span><br>
+      ② <b>${t2}</b> 组：同一程序目录里两份 → <b style="color:var(--warn)">删一份可能让程序缺文件</b><br>
+      ③ <b>${t3}</b> 组：不同程序各一份 → <b style="color:var(--warn)">删任一份都会让其中一个起不来</b><br>
+      ②③ 默认不勾选，要清理请自己逐组确认。</span>
+      <div style="margin-top:8px"><button class="sm" onclick="selProgSafe()"
+        ${t1?'':'disabled'}>只选①这 ${t1} 组（每组留一份，其余移入回收站）</button></div>
+    </div>`;
+    ip.forEach(([g,i])=>{
+      const tier=progFileTier(g);
+      const tags=[];
+      if(tier===1) tags.push('<span class="tag green" title="这一组里既有程序目录内的一份，也有别处的副本；建议保留程序内那份">程序内 + 外部副本</span>');
+      else if(tier===2) tags.push('<span class="tag red" title="同一程序目录里都存了两份完全相同的文件，删一份可能让程序缺文件">同一程序内部重复</span>');
+      else tags.push(`<span class="tag red" title="不同程序各带一份相同文件，删任一份都会让其中一个坏掉">${(g.prog_names||[]).length} 个程序各一份</span>`);
+      const nm=(g.prog_names||[]);
+      if(nm.length) tags.push(`<span class="tag amber" title="${esc(nm.join(' / '))}">${esc(nm[0])}${nm.length>1?' 等 '+nm.length+' 个':''}</span>`);
+      tags.push(`<span class="tag gray">${esc(g.kind)}</span>`);
+      h+=fileGroupHtml(g, i, S.psel, 'ppick', tags);
+    });
+  }
+  if(d.length) h+=`<div class="hint" style="margin:16px 0 10px"><b>同一程序装了多份 ${d.length} 组</b>
+    <span style="color:var(--muted2)">（整包级：同一个程序在不同位置各装了一份）</span></div>`;
   d.forEach((g,i)=>{
-    const sameSets = (g.identical_sets||[]).filter(s=>s.length>=2);
-    const maxSame = sameSets.length ? Math.max(...sameSets.map(s=>s.length)) : 0;
-    const tags=[];
-    if(maxSame >= g.copies) tags.push('<span class="tag red">内容完全相同</span>');
-    else if(maxSame >= 2) tags.push(`<span class="tag amber">其中 ${maxSame} 份相同</span>`);
-    else tags.push('<span class="tag amber">不同版本 / 内容不同</span>');
-    if(g.danger) tags.push('<span class="tag red">系统位置</span>');
+    const sets = (g.identical_sets||[]).filter(s=>s.length>=2);
+    const allSets = (g.identical_all||g.identical_sets||[]).filter(s=>s.length>=2);
     const inSet = new Set();
-    sameSets.forEach(s=>s.forEach(p=>inSet.add(p)));
-    h+=`<div class="grp${g.danger?' danger':''}">
+    allSets.forEach(s=>s.forEach(p=>inSet.add(p)));
+    // v2.4：一个「安装位置」可能由 bin / cmd / mingw64\bin 多个含 exe 的子目录
+    // 组成，界面上只算一行，鼠标悬停能看全。
+    const tags=[];
+    if(g.kind==='generic')      tags.push('<span class="tag red">系统组件 · 不建议处理</span>');
+    else if(g.kind==='caution') tags.push('<span class="tag amber">系统运行库 · 谨慎</span>');
+    if(g.mirror)                tags.push('<span class="tag amber">安装包内文件</span>');
+    if(g.embedded)              tags.push('<span class="tag amber" title="这份是某个软件自带的运行环境（vendor/runtime/py310 之类），删了那个软件就起不来">含自带运行环境</span>');
+    if(g.danger)                tags.push('<span class="tag red">系统目录</span>');
+    const sameN = sets.reduce((a,s)=>a+s.length,0);
+    if(sets.length)             tags.push(`<span class="tag green" title="只有这几份内容逐字节相同，可以只留一份">${sameN} 份完全相同</span>`);
+    else                        tags.push('<span class="tag gray">不同版本 / 内容不同</span>');
+    // 只有"确实有两份一模一样"的才允许一键清理；系统组件/安装包内一律禁止
+    const canClean = sets.length>0 && g.kind!=='generic' && !g.mirror;
+    h+=`<div class="grp${(g.danger||g.kind==='generic')?' danger':''}">
       <div class="gh" onclick="this.parentNode.classList.toggle('open')">
-        <input type="checkbox" ${S.sel.has(i)?'checked':''}
+        <input type="checkbox" ${S.sel.has(i)?'checked':''} ${canClean?'':'disabled'}
+          title="${canClean?'':'这一组没有可安全清理的副本'}"
           onclick="event.stopPropagation();pick(${i},this.checked)">
         <span class="sz" style="min-width:auto">x${g.copies}</span>
         <span class="meta">
@@ -760,14 +1138,20 @@ function renderProgs(){
         </span>
         <span class="chev">▶</span>
       </div>
-      <div class="paths">${g.items.map(it=>`
-        <div class="p">
+      ${g.kind==='generic'?`<div class="paths"><div class="p" style="color:var(--muted2);font-size:11px">
+         ${esc(g.note||'系统自带组件共用同一个产品名，彼此不是副本；这里只作清单，不做清理。')}</div></div>`:''}
+      <div class="paths">${g.items.map(it=>{
+        const parts=(it.parts||[]);
+        const tip=parts.length>1?parts.map(p=>p.dir).join('\n'):'';
+        return `<div class="p">
           <span class="pp" title="${esc(it.dir)}">${esc(it.dir)}</span>
           <span class="ps">${hs(it.size)} / ${it.files} 文件</span>
           <span class="ps">v${esc(it.version||'?')}</span>
-          ${inSet.has(it.dir)?'<span class="ps keep">与他份相同</span>':'<span class="ps">独立版本</span>'}
+          ${parts.length>1?`<span class="ps" title="${esc(tip)}">含 ${parts.length} 个子目录</span>`:''}
+          ${it.embedded?'<span class="ps" style="color:var(--warn)">随软件附带</span>':''}
+          ${inSet.has(it.dir)?'<span class="ps keep">与他份相同</span>':'<span class="ps">独立一份</span>'}
           <button class="sm" data-reveal="${esc(it.dir)}">位置</button>
-        </div>`).join('')}</div>
+        </div>`;}).join('')}</div>
     </div>`;
   });
   $('list').innerHTML=h;
@@ -814,9 +1198,9 @@ function vtoast(msg){
 function renderVideos(){
   const all = vList();
   if(!all.length){
-    $('list').innerHTML = `<div class="empty">还没有视频归集结果<br>
-      <span style="font-size:12px">在左边选好位置点「开始扫描」。
-      视频走独立通道，按「内容完整度」判定，不看名字也不看大小</span></div>`;
+    $('list').innerHTML = `<div class="empty">还没有视频图片结果<br>
+      <span style="font-size:12px">在左边选好位置点「开始扫描」；扫描过的库也可以点「用上次扫描记录重算」。
+      视频按内容完整度判定，图片的重复在「重复文件」页签里</span></div>`;
     return;
   }
   const vis = all.filter(g=>vFilterFn(g));
@@ -908,6 +1292,8 @@ function vsrcShort(txt){
 function vGroupHtml(g){
   const sel = S.vsel.has(g.id), open = S.vopen.has(g.id);
   const ro = !!g.readonly;              // v2.2 S3：合集只读组
+  // v2.6：只读组里"各份完全一致"的，服务端会给 keep_one 可用 —— 此时允许勾选处置
+  const canKeepOne = !!((g.actions||{}).keep_one||{}).enabled;
   const sc = g.status_count||{};
   const parts = g.parts||[];
   const keeper = parts.find(p=>p.id===g.keeper_id)||null;
@@ -939,19 +1325,41 @@ function vGroupHtml(g){
     const warn = (g.warnings||[]).filter(w=>w.code!=='RO').map(w=>
       `<div class="hint" style="margin:0 0 7px">${esc(w.text)}</div>`).join('');
     // 只读组：展开区顶部固定说明（服务端 readonly_reason 是唯一文案来源）
+    const needVerify = !!((g.actions||{}).keep_one||{}).need_verify;
     const roNote = ro
-      ? `<div class="hint vro" style="margin:0 0 7px">${esc(g.readonly_reason||
-          '这些视频来自合集/剧集文件夹，工具不判断哪份是正片')}；<b>仅供参考，不能一键清理</b>，
-         请手动确认后自行处理。</div>
-         <div style="margin:0 0 9px">
-           <button class="sm" onclick="event.stopPropagation();deepVerify(['${esc(g.id)}'])">深度核对</button>
-           <span class="mini">　只补核这些视频的内容，不会改动任何文件</span></div>`
+      ? (canKeepOne
+        ? `<div class="hint blue" style="margin:0 0 7px">
+           组内各份<b>内容完全一致（已逐字节核对）</b>：可以保留一份，其余移入回收站（回收站可还原）。
+           想留哪一份，展开后在那行点「保留这份」；不点就按内容完整度优先、路径最短来留。
+           合集夹里各集是不是正片工具不判断 —— 这里只删重复的副本。
+           </div>
+           <div style="margin:0 0 9px">
+             <button class="sm" onclick="event.stopPropagation();deepVerify(['${esc(g.id)}'])">深度核对</button>
+             <span class="mini">　只补核这些视频的内容，不会改动任何文件</span></div>`
+        : (needVerify
+          ? `<div class="hint blue" style="margin:0 0 7px">
+             组内各份<b>看起来完全一致</b>，但只核了头尾（中段差异看不见）。
+             点下面的「深度核对」把中间几块也核一遍（只读，几秒/组），
+             <b>核完即可「保留一份」，其余移入回收站</b>。
+             </div>
+             <div style="margin:0 0 9px">
+               <button class="sm" onclick="event.stopPropagation();deepVerify(['${esc(g.id)}'])">深度核对</button>
+               <span class="mini">　只补核这些视频的内容，不会改动任何文件</span></div>`
+          : `<div class="hint vro" style="margin:0 0 7px">${esc(g.readonly_reason||
+              '这些视频来自合集/剧集文件夹，工具不判断哪份是正片')}；<b>仅供参考，不能一键清理</b>，
+             请手动确认后自行处理。</div>
+           <div style="margin:0 0 9px">
+             <button class="sm" onclick="event.stopPropagation();deepVerify(['${esc(g.id)}'])">深度核对</button>
+             <span class="mini">　只补核这些视频的内容，不会改动任何文件</span></div>`))
       : '';
     body = `<div class="vbody">${roNote}${warn}
       <div class="mini" style="margin-bottom:7px">
         整组 ${parts.length} 份，共 ${esc(g.total_h||hs(g.total_bytes))}；
         ${ro
-          ? '可回收 <b>—</b>（只读组不提供处置，只管报告与导出）'
+          ? (canKeepOne
+             ? `保留一份后<b style="color:var(--ok)">可回收 ${rec?esc(g.reclaim_unique_h):'—'}</b>
+                ${keeper?('；将保留「'+esc(keeper.name)+'」'):'；未指定保留份，按规则自动留一份'}`
+             : '可回收 <b>—</b>（只读组不提供处置，只管报告与导出）')
           : `处置后可回收 <b style="color:var(--ok)">${rec?esc(g.reclaim_unique_h):'—'}</b>
              ${keeper?('；建议保留「'+esc(keeper.name)+'」'):''}`}
       </div>
@@ -960,7 +1368,8 @@ function vGroupHtml(g){
     </div>`;
   }
   // 只读 / 受保护的组：连"勾这一组"的复选框都不出 —— 批量处置的口子一个不留
-  const headBox = (g.protected||ro)
+  // v2.6：只读组里各份完全一致的（keep_one 可用）例外 —— 这时允许勾选处置
+  const headBox = (g.protected||(ro && !canKeepOne))
     ? `<span style="width:15px;flex:none" title="${ro?'只读组：不提供批量处置，只能导出清单':'受保护的组不参与批量处置'}"></span>`
     : `<input type="checkbox" ${sel?'checked':''} title="勾选这一组"
          onclick="event.stopPropagation();pickV('${esc(g.id)}',this.checked)">`;
@@ -1017,6 +1426,11 @@ function vPartHtml(p, g){
       <span class="lbl">残留</span><span style="flex:1">${esc(x.name)}</span></div>`).join('');
   const badges = [];
   if(p.keeper) badges.push('<span class="tag green">建议保留</span>');
+  // v2.6：只读组「保留一份」动作 —— 标出将保留的那份，其余给一键改选按钮
+  const kOne = !!((g.actions||{}).keep_one||{}).enabled;
+  const keepId = S.vkeep[g.id] || (kOne ? g.keeper_id : null);
+  if(kOne && keepId && p.id===keepId)
+    badges.push('<span class="tag green">保留这一份</span>');
   if(p.also_complete) badges.push('<span class="tag gray" title="这一份内容也完整，但组里还有更大的完整版">同组另有更大完整版</span>');
   if(p.protected) badges.push('<span class="tag red">受保护</span>');
   if(p.readonly) badges.push('<span class="tag gray">网络位置只读</span>');
@@ -1040,6 +1454,10 @@ function vPartHtml(p, g){
     </div>
     <div class="vpath"><span class="vchip">${esc(p.drive||'')}</span>
       <span style="flex:1">${esc(p.dir)}</span>
+      ${(kOne && (!keepId || p.id!==keepId))
+        ? `<button class="sm" style="padding:1px 6px;font-size:10.5px"
+             onclick="event.stopPropagation();setVKeep('${esc(g.id)}','${esc(p.id)}')"
+             title="保留这一份，其余份移入回收站">保留这份</button>` : ''}
       <button class="sm" style="padding:1px 6px;font-size:10.5px"
         data-reveal="${esc(p.path)}">位置</button></div>
     <div class="vev">${ev||'<span class="mini">—</span>'}</div>
@@ -1068,6 +1486,15 @@ function pickV(id, on){
   if(!on) S.vparts.clear();
   render();
 }
+/* v2.6：只读组「保留这份」—— 记住用户要留的那份，切到对应动作并勾上组 */
+function setVKeep(gid, pid){
+  S.vkeep[gid] = pid;
+  S.vsel.add(gid);
+  S.vaction = 'keep_one';
+  $('vaction').value = 'keep_one';
+  render();
+  vtoast('已选这一份作为保留，其余份在预览确认后移入回收站');
+}
 /* 勾"份" / 勾"广告" 时自动带上它所属的组：服务端 preview 要求 groups 非空，
    否则会 400。手动逐条勾选的场景下，用户心里"这一份"和"这一组"是一回事。 */
 function pickPart(pid, gid, on){
@@ -1089,6 +1516,12 @@ function onVAction(v){
   S.vaction = v||'export_only';
   S.vparts.clear(); S.vadpick.clear();
   render();
+}
+/* v2.7：给底部那条提示用的"一键切换动作"入口 —— 用户停在「仅导出清单」
+   上跑去预览，弹层只会说"没有可处置单元"，白跑一次（实测踩过两次）。 */
+function setVAction(v){
+  const sel=$('vaction'); if(sel) sel.value=v;
+  onVAction(v);
 }
 
 /* 预设：只勾选，绝不执行（PRD 6.4 / P0-2） */
@@ -1165,6 +1598,12 @@ async function videoPreview(thenExec){
   const body={groups:ids, action:S.vaction};
   if(S.vaction==='clean_incomplete' && S.vparts.size) body.selections=[...S.vparts];
   if(S.vaction==='clean_ads' && S.vadpick.size) body.ad_selections=[...S.vadpick];
+  // v2.6：用户手选的保留份（只读组「保留一份」用）
+  if(S.vaction==='keep_one'){
+    const keeps={};
+    ids.forEach(id=>{ if(S.vkeep[id]) keeps[id]=S.vkeep[id]; });
+    if(Object.keys(keeps).length) body.keeps=keeps;
+  }
   S.vbusy=true;
   updateDock();                    // 立刻把按钮置灰，避免连点两次预览
   try{
@@ -1340,7 +1779,23 @@ function openModal(title, body, footer){
 
 function toggle(i){ $('g'+i).classList.toggle('open'); }
 function toggleD(i){ $('dg'+i).classList.toggle('open'); }
-function pick(i,on){ on?S.sel.add(i):S.sel.delete(i); updateDock(); }
+function pick(i,on){
+  on ? S.sel.add(i) : S.sel.delete(i);
+  /* v2.8：程序安装页上有两套勾选（程序组 / 程序内文件组），下标各属不同数组，
+     混在一起执行会删错东西 —— 动了一边就清掉另一边。 */
+  if(on && S.tab==='progs' && S.psel.size){
+    S.psel.clear(); vtoast('程序组与「程序目录内的重复文件」请分开处理，已取消另一类勾选');
+  }
+  updateDock();
+}
+/* v2.8：程序安装页里「程序目录内的重复文件」的勾选（下标属于 S.data.files） */
+function ppick(i,on){
+  if(on){
+    S.psel.add(i);
+    if(S.sel.size){ S.sel.clear(); vtoast('程序组与「程序目录内的重复文件」请分开处理，已取消程序组的勾选'); }
+  } else S.psel.delete(i);
+  updateDock();
+}
 function pickD(i,on){ on?S.sel.add(i):S.sel.delete(i); updateDock(); }
 
 function curList(){ return S.data[S.tab]||[]; }
@@ -1368,14 +1823,37 @@ function updateDock(){
       ? `　<b style="color:var(--warn)">其中 ${blocked.length} 组不支持「${esc(actName)}」：`
         + `${esc((((blocked[0].actions||{})[S.vaction])||{}).reason || '不满足条件')}</b>`
       : '';
+    /* v2.7：勾选的组明明能「保留一份」，当前动作却是「仅导出清单」——
+       这时预览必然 0 个单元、确认按钮是灰的，看起来像"删不掉"。给一条可点的提示。 */
+    const keepable = ids.map(vGroup).filter(Boolean)
+      .filter(g => ((((g.actions||{}).keep_one)||{}).enabled) === true);
+    const khint = (S.vaction === 'export_only' && keepable.length)
+      ? `　<b style="color:var(--pri);cursor:pointer;text-decoration:underline"`
+        + ` onclick="setVAction('keep_one')">这 ${keepable.length} 组可「保留一份」，点此切换动作 ›</b>`
+      : '';
     $('selinfo').innerHTML = ids.length
-      ? `已勾选 <b>${ids.length}</b> 组${extra}，预计可回收 <b>${hs(bytes)}</b>${why}`
+      ? `已勾选 <b>${ids.length}</b> 组${extra}，预计可回收 <b>${hs(bytes)}</b>${why}${khint}`
       : (any ? `已逐份勾选 <b>${nPart}</b> 份${nAd?'、<b>'+nAd+'</b> 个广告':''}，尚未勾选整组`
              : '未选择任何视频组');
     const busy=!!S.vbusy;
     $('btnvprev').disabled = !canRun || busy;
     $('btnvexec').disabled = !canRun || busy;
     $('btnverify').disabled = !ids.length || busy;
+    return;
+  }
+  /* v2.8：程序安装页勾的是「程序目录内的重复文件」（下标属 S.data.files），
+     与下面程序组的下标不是同一个数组，必须单独走一条分支算体积。 */
+  if(S.tab==='progs' && S.psel.size){
+    let b=0, risky=0;
+    S.psel.forEach(i=>{
+      const g=S.data.files[i];
+      if(!g) return;
+      b += (g.reclaim||0);
+      if(progFileTier(g)>1) risky++;
+    });
+    $('selinfo').innerHTML = `已选 <b>${S.psel.size}</b> 组程序内重复，预计可回收 <b>${hs(b)}</b>`
+      + (risky?`　<b style="color:var(--danger)">其中 ${risky} 组删了可能让程序缺文件</b>`:'');
+    $('btnprev').disabled=false; $('btnexec').disabled=false;
     return;
   }
   const n=S.sel.size, d=curList();
@@ -1397,7 +1875,11 @@ function selAll(on){
     if(on) vList().forEach(g=>{
       if(!vFilterFn(g)) return;
       if(g.protected) return;
-      if(g.readonly) return;                // 只读提示组：不参与任何批量处置
+      // v2.6：只读组里"各份完全一致"（或只差深度核对）的可以保留一份 —— 允许全选
+      if(g.readonly){
+        const k = (g.actions||{}).keep_one||{};
+        if(!k.enabled && !k.need_verify) return;
+      }
       if(vNoise(g)) return;                 // 只有一份且无可回收，选了也没意义
       S.vsel.add(g.id);
     });
@@ -1408,10 +1890,15 @@ function selAll(on){
   }
   const d = curList();
   S.sel.clear();
+  /* 程序安装页：程序组一律不预选（删哪一份只有用户知道）；
+     但「程序内 + 外部副本」那一档可以全选 —— 删的只是程序外的副本。 */
+  if(S.tab==='progs'){
+    if(on) selProgSafe();
+    else { S.psel.clear(); render(); }
+    return;
+  }
   if(on) d.forEach((g,i)=>{
     if(g.danger || g.in_prog) return;                      // 系统位置/程序内不默认选
-    if(S.tab==='progs' &&
-       !(g.identical_sets||[]).some(s=>s.length>=2)) return;  // 不同版本不默认选
     S.sel.add(i);
   });
   render();
@@ -1425,27 +1912,43 @@ const V_CSV_HEAD = ['组号','主文件名','路径','盘符','完整度','证�
 
 function exportCsv(){
   if(S.tab==='videos') return exportVideoCsv();
-  const d = curList(), mode = curMode();
+  const mode = curMode();
   const rows = [['类型','大小(字节)','份数','可回收(字节)','路径','说明']];
   const typeName = {files:'重复文件',dirs:'重复文件夹',progs:'程序安装'}[S.tab];
-  d.forEach((g,i)=>{
-    if(S.sel.size && !S.sel.has(i)) return;
-    if(S.tab==='files'){
-      orderFor(g.files,mode).forEach((f,j)=>{
-        rows.push([typeName,f.size,g.count,g.reclaim,f.path,j===0?'保留':(g.danger?'系统位置':'')]);
+  /* v2.8：页面分了栏，导出的清单也必须分栏 ——
+     「重复文件」页不导出程序目录内的组；「程序安装」页两段一起导出。
+     否则用户拿 CSV 一对条数，会和界面对不上。 */
+  const pushGroups = (pairs, only, tail) => {
+    pairs.forEach(([g,i])=>{
+      if(only && only.size && !only.has(i)) return;
+      orderFor(g.files, mode).forEach((f,j)=>{
+        rows.push([typeName, f.size, g.count, g.reclaim, f.path,
+          (f.prog ? '程序目录内' : (j===0?'保留':(g.danger?'系统位置':'')))
+          + (tail||'')]);
       });
-    }else if(S.tab==='dirs'){
+    });
+  };
+  if(S.tab==='files'){
+    const pool=[]; S.data.files.forEach((g,i)=>{ if(!g.in_prog) pool.push([g,i]); });
+    pushGroups(pool, S.sel);
+  }else if(S.tab==='dirs'){
+    S.data.dirs.forEach((g,i)=>{
+      if(S.sel.size && !S.sel.has(i)) return;
       orderFor(g.dirs,mode).forEach((x,j)=>{
         rows.push([typeName,x.size,g.copies,g.reclaim,x.path,
           j===0?'保留':(g.is_prog?'程序目录':'')]);
       });
-    }else{
-      g.items.forEach((it,j)=>{
+    });
+  }else{
+    pushGroups(progFileList(), S.psel);
+    S.data.progs.forEach((g,i)=>{
+      if(S.sel.size && !S.sel.has(i)) return;
+      g.items.forEach((it)=>{
         rows.push(['程序安装',it.size,g.copies,g.reclaim,it.dir,
           `${it.product} v${it.version}`]);
       });
-    }
-  });
+    });
+  }
   const csv = '\ufeff' + rows.map(r=>r.map(v=>{
     const s = String(v??''); return /[",\n]/.test(s)? '"'+s.replace(/"/g,'""')+'"' : s;
   }).join(',')).join('\r\n');
@@ -1461,10 +1964,15 @@ function exportCsv(){
 const V_ACTION_TEXT = {clean_incomplete:'动作 A：清理未完整',
                        clean_ads:'动作 B：只清理广告',
                        clean_folder:'动作 C：清理整个文件夹',
+                       keep_one:'保留一份（其余移入回收站）',
                        export_only:'动作 D：仅导出清单'};
 function vSuggest(g){
-  if(g.readonly) return '手动确认后自行处理';
   const acts = g.actions||{};
+  // v2.6：只读组里各份完全一致的，现在可以「保留一份」了
+  if(g.readonly){
+    const k = acts.keep_one||{};
+    return k.enabled ? V_ACTION_TEXT.keep_one : '手动确认后自行处理';
+  }
   for(const a of ['clean_incomplete','clean_ads','clean_folder']){
     const st = acts[a]||{};
     if(st.enabled && (+st.units||0)>0) return V_ACTION_TEXT[a];
@@ -1474,7 +1982,8 @@ function vSuggest(g){
 /* 份级"可回收"：与服务端 _vpart_reclaim 同口径（只读/keeper/不可勾选的份 = 0），
    这样 Excel 里对整列求和 ≈ 组级可回收，不会因为组级数字重复写在每行被放大。 */
 function vPartReclaim(g, p){
-  if(g.readonly) return 0;
+  // v2.6：只读组里"各份完全一致"的可「保留一份」，非保留份算可回收
+  if(g.readonly && !(((g.actions||{}).keep_one||{}).enabled)) return 0;
   if(p.keeper || !p.selectable) return 0;
   return +p.occupied || +p.size || 0;
 }
@@ -1516,14 +2025,47 @@ async function preview(){
   if(r && r.error && !(r.results||[]).length){ vErr(r.error); return; }
   showResult(r, true);
 }
+/* v2.8：程序安装页有两套勾选 —— 第一段「程序目录内的重复文件」用 S.psel
+   （下标属 S.data.files），第二段「同一程序装了几份」用 S.sel（程序组）。
+   以前 execNow 只读 S.sel.size：在第一段勾了组，按钮是亮的（updateDock 走过
+   psel 分支），点下去第一行就 return，一句反馈都没有 —— 表现为「点执行没反应」。 */
+function selCount(){
+  return (S.tab==='progs') ? (S.psel.size || S.sel.size) : S.sel.size;
+}
 async function execNow(){
-  const n=S.sel.size;
+  const n = selCount();
   if(!n) return;
-  if(!confirm(`将处理 ${n} 组，删除的内容全部移入回收站（可还原）。\n确定继续吗？`)) return;
-  $('btnexec').disabled=true;
-  const r = await callExec(false);
-  showResult(r, false);
-  await loadAll();
+  const isProgFile = (S.tab==='progs' && S.psel.size);
+  const msg = isProgFile
+    ? `将处理 ${n} 组「程序目录内的重复文件」，删掉每组里没被保留的那几份。\n`
+      + `保留哪一份：你点过「保留这份」的按你的选，没点的按当前保留策略。\n`
+      + `删除的内容全部移入回收站（可还原）。\n确定继续吗？`
+    : `将处理 ${n} 组，删除的内容全部移入回收站（可还原）。\n确定继续吗？`;
+  if(!confirm(msg)) return;
+  const btn=$('btnexec');
+  btn.disabled=true; S.execBusy=true;
+  try{
+    const r = await callExec(false);
+    if(r && r.ok === false){
+      /* v2.10：服务端拒绝（比如上一次的同步还没收尾）必须说出来 ——
+         以前这里直接 showResult 一个空结果，用户只看到"点了没反应"。 */
+      alert('执行未开始：' + (r.error || '未知原因'));
+    } else {
+      showResult(r, false);
+    }
+    await loadAll();
+  }catch(e){
+    /* fetch 直接失败（进程退出 / 连接被掐）时，以前连个提示都没有。
+       用户 2026-12-12 连着点了两次"执行去重"都以为工具没反应。 */
+    alert('执行请求失败：' + ((e && e.message) || e)
+      + '\n\n一般是工具进程已退出或连接中断。\n'
+      + '请确认工具窗口还在，再点一次；仍失败就关掉重开。\n'
+      + '已经进回收站的文件不会自动还原，需要的话去回收站找回。');
+  }finally{
+    S.execBusy=false;
+    btn.disabled = !selCount();
+    updateDock();
+  }
 }
 
 async function callExec(dry){
@@ -1536,6 +2078,26 @@ async function callExec(dry){
     return {ok:false, error:'视频组不能通过 /api/execute 处理'};
   }
   const body = {kind:S.tab, indexes:[...S.sel], mode:$('mode').value, dry_run:dry};
+  /* v2.8：程序安装页里的「程序目录内的重复文件」本质上还是文件组，
+     执行必须走 kind=files 那条通道（程序组通道只认整包逻辑，会把这些组当程序组）。 */
+  if(S.tab==='progs' && S.psel.size){
+    body.kind='files'; body.indexes=[...S.psel];
+  }
+  // v2.6：文件页把"每组留哪份"一起带上（用户点过就按用户的，没点则按当前策略）
+  if(body.kind==='files'){
+    const keeps = {};
+    /* v2.8：下标源必须跟上面 body.indexes 用的是同一个集合。
+       以前这里固定遍历 S.sel —— 在程序安装页勾组走的是 S.psel，keeps 恒为空，
+       用户手选的「保留（你选的）」全被丢掉，服务端只能按策略自己挑。 */
+    const idx = (S.tab==='progs' && S.psel.size) ? [...S.psel] : [...S.sel];
+    idx.forEach(i=>{
+      const g = S.data.files[i];
+      if(!g) return;
+      const kp = keeperOf(g);
+      if(kp) keeps[g.key] = kp;
+    });
+    body.keeps = keeps;
+  }
   return await (await fetch('/api/execute',{method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify(body)})).json();
@@ -1630,6 +2192,8 @@ document.addEventListener('click', e=>{
   if(rv){ e.stopPropagation(); reveal(rv.dataset.reveal); return; }
   const dr = e.target.closest('[data-dir]');
   if(dr){ e.stopPropagation(); showDir(dr.dataset.dir); return; }
+  const kp = e.target.closest('[data-kpath]');
+  if(kp){ e.stopPropagation(); setKeep(+kp.dataset.kp, kp.dataset.kpath); return; }
 });
 
 boot();
