@@ -258,15 +258,9 @@ def do_execute(a):
         return 2
 
     files = snapshot()
-    # blob 缓存：本地 git blob sha → 远端 blob sha。整库重推时绝大多数文件内容没变，
-    # 命中缓存就不必再上传（651 个 blob 要 10 分钟，缓存后通常几秒）。
-    cache_path = os.path.join(TOOLS_DIR, '_blobcache_%s.json' % repo_name)
-    cache = {}
-    if os.path.exists(cache_path):
-        try:
-            cache = json.load(open(cache_path, encoding='utf-8'))
-        except Exception:
-            cache = {}
+    # blob 缓存：本地 git blob sha → 远端 blob sha。全局共用（两仓内容相同），
+    # 边传边落盘，中断不丢进度。
+    cache, cache_path = load_blob_cache(repo_name)
     blob_map = {}
     up = 0
     for i, f in enumerate(files, 1):
@@ -285,11 +279,9 @@ def do_execute(a):
         cache[f['sha']] = res['sha']
         up += 1
         if up % 20 == 0:
-            print('  上传 blob %d/%d' % (i, len(files)))
-    try:
-        json.dump(cache, open(cache_path, 'w', encoding='utf-8'))
-    except Exception:
-        pass
+            save_blob_cache(cache, cache_path)   # 增量落盘：中断后已传的不白费
+            print('  上传 blob %d/%d（缓存已落盘）' % (i, len(files)))
+    save_blob_cache(cache, cache_path)
     print('  blob 就绪 %d/%d（本次新传 %d，缓存命中 %d）'
           % (len(blob_map), len(files), up, len(files) - up))
 
@@ -324,6 +316,56 @@ def do_execute(a):
 
     print('DONE: %s -> %s@%s（%d 文件）' % (repo_full, BRANCH, com['sha'][:12], len(files)))
     return 0
+
+
+def cache_paths(repo_name):
+    """全局 blob 缓存 + 兼容旧的分仓库缓存。
+
+    blob SHA 是内容哈希：同一份内容的 sha 在私有仓/公开仓完全相同（实测 649/649），
+    远端 blob 也跨仓共享。所以缓存必须全局共用，否则公开仓要把私有仓传过的
+    651 个 blob 再传一遍——这正是"归档慢"的根因之一。
+    """
+    return (os.path.join(TOOLS_DIR, '_blobcache_blobs.json'),
+            os.path.join(TOOLS_DIR, '_blobcache_%s.json' % repo_name))
+
+
+def load_blob_cache(repo_name):
+    """读全局缓存，并把【所有】历史分仓缓存并入（全局优先）。
+
+    早期缓存按仓库名分开存（_blobcache_<repo>.json）。若只按当前 repo 名去找，
+    就会漏掉别仓已传过的 blob：公开仓首推时全局缓存还没生成，而私有仓的 649 条
+    缓存在 _blobcache_archived-projects-backup.json 里，按 repo 名拼出来的是
+    _blobcache_archived-projects.json（不存在），于是 651 个全量重传。
+    修复：扫目录把所有 _blobcache_*.json 都并进来，sha 内容寻址跨仓通用。
+    """
+    shared, _legacy = cache_paths(repo_name)
+    cache = {}
+    names = sorted(n for n in os.listdir(TOOLS_DIR)
+                   if n.startswith('_blobcache_') and n.endswith('.json'))
+    base = os.path.basename(shared)
+    if base in names:                 # 全局缓存最后读，优先级最高
+        names.remove(base)
+        names.append(base)
+    for n in names:
+        p = os.path.join(TOOLS_DIR, n)
+        try:
+            with open(p, encoding='utf-8') as f:
+                cache.update(json.load(f))
+        except Exception:
+            pass
+    return cache, shared
+
+
+def save_blob_cache(cache, path):
+    """增量落盘：临时文件 + 原子替换，中断也不写坏缓存。
+
+    旧版在整个循环跑完才 dump 一次，中途被停（如公开仓停在 163/651）
+    已上传的 blob 全部白传。改成边传边存。
+    """
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(cache, f)
+    os.replace(tmp, path)
 
 
 def main():
