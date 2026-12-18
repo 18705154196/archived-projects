@@ -1,0 +1,1352 @@
+# -*- coding: utf-8 -*-
+"""
+MediaScout 本地媒体筛查台 v1.9
+启动后仅监听 127.0.0.1，所有识别在本机完成，素材不出本机。
+
+v1.9 相对 v1.8：人物改用"人脸优先 + 人体兜底"两个检测器（实测调出来的组合）
+  - v1.8 把人物交给 YOLO 后召回上去了，但抽样复核发现误报也上来了：
+    抓到的 6 张新命中里，1 张动漫人物、1 张推特截图（配图是动漫保安）、
+    2 张熊猫头表情包、1 张猫（YOLO 判 person 0.683）、1 张无法核验。
+    也就是说 YOLO 分不清"真人"和"画出来的人形"
+  - 补一路人脸检测（YuNet，OpenCV 自带，232KB，11.7ms/张）。实测分工很清楚：
+        猫（YOLO 0.683）       → YuNet 0.000
+        动漫人物（YOLO 0.859）  → YuNet 0.000
+        真人正脸               → YuNet 0.82~0.91
+    但它认脸不认背影，单独用会漏"没露脸的人"
+  - 最终口径：先问人脸，认出脸就直接算命中（图里有脸必然有人，顺带省下 22ms）；
+    没脸才问人形检测器，兜住背影、侧身、身体局部
+  - 实测 300 张真库（同一批图，人物类）：CLIP-B 11 / CLIP-L 41 / YOLO 72 /
+    人脸 89 / v1.9 并集 120。人物检测平均耗时 27.3ms（只见人脸的图不跑 YOLO），
+    整条流水 ≈ 47.9ms/张
+  - 已知限制（数据留着，别再试）：画出来的人形（表情包、动漫、截图里的插画）
+    仍会被判成人物，因为贴了真人脸的表情包 YuNet 也给 0.9 —— 这是"图里确实
+    有真人脸"，属于口径问题而不是模型问题
+  - 配置项：rules.json 的人物预设 detector 改成 person_face，min_score_detector
+    0.5 管命中，face_threshold 0.6 管"算不算认出了脸"
+
+v1.8 相对 v1.7：范围见 README
+
+v1.7 相对 v1.6：可选高精度模型（大模型真的值不值，实测了）
+  - 界面上多一个「识别模型」下拉：快速（ViT-B/16）/ 精确（ViT-L/14）。
+    两套权重都放本机，切模型不用重启程序；大模型只在选中时才加载
+  - 实测（同一批 300 张真图，纯 CPU）：
+      速度   小 20.6ms/张（48 张/秒）→ 大 63.3ms/张（15.8 张/秒），3.06 倍
+      召回   命中总数 61 → 130（2.1 倍）；人物 11→41、截图 16→33、文档 4→7、
+             裸露 24→38、二维码 6→8、证件 0→2
+    抽查小模型漏掉、大模型命中的图（碎屏手机上的快递面单、课程表、
+    产品说明书页），大模型都判对了，是系统性漏检而非边界模糊
+  - "小模型粗筛 + 大模型复核命中"这个两级流水也实测了，不划算：
+    要接近大模型的召回，临界带得开到 0.25（55% 的图仍要过大模型），
+    平均 55.6ms/张，只比全量大模型的 63.3ms 省 12%。原因是两模型的
+    分歧不在于"分数卡在阈值附近"，而是小模型系统性给低分（常见 0.3~0.6），
+    临界带根本覆盖不到。所以只保留"选一个模型全量跑"
+  - 换模型会改变分数的绝对值，作业缓存按模型区分：用小模型扫了一半的目录，
+    换大模型接着扫会重算该目录，不会拿小模型的旧分数凑数
+  - 提醒：大模型的阈值/负锚目前沿用为小模型标定的那套，个别图会多报
+    （实测浏览器 FTP 目录截图被大模型判二维码 0.924）。用大模型批量跑之前，
+    建议先用「试跑看分数」核几条
+
+v1.6 相对 v1.5：说清"为什么判中"
+  - 每个命中项都带上依据：点开素材详情，能看到"因为「银行卡或信用卡」"
+    这类说明，卡片上也悬停可见。调描述时不用再猜
+  - 实测验证过、明确否决的三个提速/提精度方案（数据留在提交信息里）：
+    多视图轮询（同图多视角取 max/mean）：真库 300 张上 max 让所有类命中数
+      上涨 20~40%（多出来的基本是误报）、mean 无变化、切块 tiles=2 命中数
+      翻 2~3 倍且慢 5 倍 → 不采用
+    每类取"前二描述的均值"：真库命中数减半，但评估集仍全是真阳性；
+      抽查被砍掉的图（表格图、FTP 目录截图）确认会漏掉正确命中 → 不采用
+    重上更大模型（CN-CLIP ViT-L/14）：官方 Flickr30K-CN 零样本检索 R@1
+      62.7→68.0（+5.3 点），但视觉侧算力约 3.5 倍，CPU 上慢 3~5 倍 →
+      与"量大要快"冲突，保持 ViT-B/16
+  - 二维码类额外验证：OpenCV detect() 会把表情包纹理误报（30/33 是假阳性），
+    zbar/OpenCV 解码又只能认出"能扫的码"（300 张仅 3 张），而拍屏、模糊、
+    变形的二维码解码不出却仍是二维码 → CLIP 的"看起来像"口径是对的，不改
+
+v1.5 相对 v1.4：识别项自己定 + 分数可复现
+  - 识别项不再写死：界面上「＋ 新建识别项」可填名称、描述（每行一条）、
+    排除描述、该类阈值；自建项存 config/custom.json，重开程序还在；
+    内置项可以隐藏（列表下方一键恢复），不再是"只能从这 7 个里挑"
+  - 「试跑看分数」：拿所选目录前 8 张图，把正在编辑的元素和你勾选的元素
+    一起打分，写完描述立刻知道准不准，不用整批扫一遍
+  - 修掉两个让阈值飘的根因（这才是"同样一张图两次扫描分数不同"的原因）：
+      文本侧：量化模型一次性喂多少条描述会改变输出向量，分数随"勾了几类"
+              摆动 0.55→0.79；改为逐条编码 + 缓存，逐位固定
+      图像侧：同批放哪几张图会改变激活尺度，同一张图混批 0.70、单张 0.83；
+              改为逐张推理，实测比凑 8 张还快（18ms vs 20ms/张）
+    结果：试跑看到的分数 = 正式扫描的分数（差 0.0000，有回归用例守着），
+    重复扫描结果完全一致，增删识别项不会改写其它类的分数
+  - 精度：评估集 12/13 符合预期（第 13 张是手机屏上的二维码，同时命中
+    截图与二维码，属合理）。人物类加"猫狗五官/皮毛"负锚，猫不再被判人物
+    （0.806 → 0.370，真人 0.894 不变）；证件/截图加"海报、衣物褶皱、纽扣"
+    负锚治雨衣被当证件、广告图被当证件；证件阈值 0.85、二维码 0.86
+  - 真实库 600 张复核：证件 2%、二维码 2.8%、裸露 4%、截图 15.8%
+    （截图命中经抽查多为终端/聊天/网页截图，属真阳性）
+
+v1.4 相对 v1.3：预设精简为 7 类
+  - 人物（含儿童、男女老少）、证件、屏幕截图与聊天记录、文档、裸露（含泳装）、
+    二维码（含条码）、风景
+  - 无关描述锚点重写为"这张图没有内容"的说法，去掉"过曝/模糊/缩略图"这类
+    与合影、截图天然接近的措辞——它们会把基准抬到天花板，压住所有真命中
+  - 每类可配 neg_prompts 排掉本类易混内容：证件防钞票、裸露防肉色和生鲜、
+    二维码防钞票纹理
+  - 实测 6 张标注图全部过阈值，7 张负样本最高 0.696（低于 0.72）
+  - 类数从 18 降到 7 不改变单图推理耗时，但进度回传体积降 41%、作业文件降 43%
+
+v1.3 相对 v1.2：速度
+  - 把联合 ONNX 拆成 视觉 / 文本 子图：联合图每次推理都必须喂全输入，
+    等于每批图片都把文本编码器重算一遍，识别项越多越吃亏
+  - 拆开后文本只在建立类别时算一次：10 张图 1.96s → 0.36s，
+    973 张真实图片 25 个/秒；精度数值逐位一致
+  - 拆图工具 tools\\拆模型.py；没有拆分文件时自动回退联图，不影响使用
+
+v1.2 相对 v1.1：识别精度
+  - 无关描述锚点由 3 条扩到 10 条，并去掉"界面截图""表格"这类会和目标类别
+    抢分的措辞：原来它们直接把截图、文档类的真命中压到阈值以下
+  - 宠物 / 风景 / 截图 / 香烟 / 汽车五类的描述由 3~4 条扩到 8~10 条，
+    写具体场景和部位特写，"一只猫"这种泛描述是漏检主因
+  - 新增"类专属负锚"：每类可在 rules.json 里配 neg_prompts，只压自己这一类的
+    误报（如把生肉、穿衣服的人从"裸露"里排掉），不影响其他类别
+  - 实测：8 张标注图全部过阈值（v1.0 只有 5 张），真实图库上裸露类误报
+    12.5% → 6%，二维码误报 1.5% → 0.5%
+
+v1.1 相对 v1.0：
+  - 扫描进度增量落盘（每 25 个 / 每 4 秒），进程崩了或主动关闭都能续扫
+  - 结果按"类别+提示词指纹"复用：改了识别项只重算受影响的部分
+  - 单文件失败自动重试 2 次，失败原因写进 errors 而不是整批中断
+  - 视频支持 Range 流式播放，前端可跳到命中时间点
+  - 缩略图支持按需大图（详情页不再糊）
+  - 按目录分组统计、CSV 带分组列、导出可选保留目录结构
+"""
+import os, sys, json, time, threading, csv, shutil, io, subprocess, socket
+import webbrowser, hashlib, mimetypes, re
+import urllib.request
+import ctypes
+from ctypes import wintypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs, unquote
+from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core import (ClipOnnx, load_image, video_frames, video_thumb, walk_media,
+                  aggregate_frames, DEFAULT_MODEL, IMAGE_EXT, VIDEO_EXT)
+
+VERSION = "1.9.3"
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT_DIR = os.path.join(BASE, "out")
+CFG_DIR = os.path.join(BASE, "config")
+CUSTOM_PATH = os.path.join(CFG_DIR, "custom.json")
+THUMB_DIR = os.path.join(OUT_DIR, "thumbs")
+JOB_DIR = os.path.join(OUT_DIR, "jobs")
+LOG_DIR = os.path.join(OUT_DIR, "logs")
+LAST_FILE = os.path.join(OUT_DIR, "last_scan.json")
+for _d in (OUT_DIR, THUMB_DIR, JOB_DIR, LOG_DIR):
+    os.makedirs(_d, exist_ok=True)
+
+SAVE_EVERY_N = 25        # 每处理多少个文件落一次盘
+SAVE_EVERY_SEC = 4.0     # 或者每几秒落一次盘
+RETRIES = 2              # 单文件失败重试次数
+
+STATE = {
+    "engine": None, "running": False, "stop": False,
+    "phase": "idle", "msg": "就绪",
+    "total": 0, "done": 0, "hits": 0,
+    "results": [], "errors": [],
+    "started": None, "elapsed": 0.0, "speed": 0.0,
+    "classes": [], "thr_map": {}, "threshold": 0.72,
+    "root": "", "skipped": 0, "broken": 0,
+    "saved_at": 0.0, "saved_n": 0, "resumed": 0, "retried": 0,
+    "job": "", "model_key": "fast",
+}
+LOCK = threading.Lock()
+
+
+def run_probe(body):
+    """试跑校准：拿目录里前若干张图，给"正在编辑的识别项 + 已勾选的类"当场打分。
+
+    只读不写，扫描进行中直接拒绝，避免和主任务抢模型状态。
+    """
+    if STATE["running"]:
+        return {"ok": False, "msg": "正在扫描，等扫描结束再试跑"}
+    root = (body.get("root") or "").strip().strip('"')
+    classes = body.get("classes") or []
+    if not root:
+        return {"ok": False, "msg": "还没选素材目录，先在上方选择或粘贴一个目录"}
+    if not os.path.exists(root):
+        return {"ok": False, "msg": "目录不存在：" + root}
+    if not classes:
+        return {"ok": False, "msg": "至少写一条描述再试跑"}
+    lim = max(1, min(30, int(body.get("limit") or 8)))
+    files = []
+    if os.path.isfile(root):
+        files = [root]
+    else:
+        try:
+            for name in sorted(os.listdir(root)):
+                p = os.path.join(root, name)
+                if os.path.isfile(p) and os.path.splitext(name)[1].lower() in IMAGE_EXT:
+                    files.append(p)
+                if len(files) >= lim:
+                    break
+        except Exception as e:
+            return {"ok": False, "msg": f"读取目录失败：{e}"}
+    if not files:
+        return {"ok": False, "msg": "这个目录里没找到图片（试跑暂只支持图片，视频请用正式扫描）"}
+
+    eng = get_engine(str(body.get("model") or "fast"))
+    names = [str(c.get("name") or "未命名") for c in classes]
+    eng.set_classes([(c.get("name"), c.get("prompts") or [c.get("name")],
+                      c.get("neg_prompts") or []) for c in classes])
+    t0 = time.time()
+    items = []
+    for p in files:
+        im = load_image(p)
+        if im is None:
+            items.append({"path": p, "name": os.path.basename(p), "scores": None})
+            continue
+        sc = eng.score([im], batch=1)[0]
+        items.append({"path": p, "name": os.path.basename(p),
+                      "scores": {names[i]: round(float(sc[i]), 3) for i in range(len(names))}})
+    return {"ok": True, "classes": names, "items": items,
+            "ms": int((time.time() - t0) * 1000)}
+
+
+def load_rules():
+    """rules.json 是内置预设，custom.json 是用户自建的识别项 + 隐藏的预设。
+
+    合并后一起下发，前端只认 presets，所以"内置 / 自建"在扫描链路上没有区别。
+    """
+    with open(os.path.join(CFG_DIR, "rules.json"), encoding="utf-8") as f:
+        base = json.load(f)
+    c = load_custom()
+    hidden = set(c.get("hidden") or [])
+    presets = [p for p in base.get("presets", []) if p.get("id") not in hidden]
+    for it in c.get("items") or []:
+        if (it.get("name") or "").strip():
+            presets.append(it)
+    out = dict(base)
+    out["presets"] = presets
+    out["hidden"] = sorted(hidden)
+    out["custom_count"] = len(c.get("items") or [])
+    out["builtin"] = [{"id": p.get("id"), "name": p.get("name")}
+                      for p in base.get("presets", [])]
+    return out
+
+
+def det_lines():
+    """类名 -> 检测器命中线，与扫描时的 eff_thr 同口径。
+
+    导出 CSV / 复制命中时也走这条线：之前导出只认 max(全局, 类阈值)，
+    人物类 0.5~0.72 之间那批（人脸/人体检测器判中的）会被漏掉，
+    出现"界面显示命中、导出少一截"。
+    """
+    out = {}
+    try:
+        for p in (load_rules().get("presets") or []):
+            if str(p.get("detector") or "").strip():
+                out[p.get("name")] = float(p.get("min_score_detector") or 0.5)
+    except Exception:
+        pass
+    return out
+
+
+def load_custom():
+    try:
+        with open(CUSTOM_PATH, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_custom(payload):
+    """保存用户自建识别项。逐项清洗，避免空名、空描述、越界阈值写坏规则文件。"""
+    items = []
+    seen = set()
+    for it in (payload.get("items") or []):
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name") or "").strip()[:20]
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        ps = [str(x).strip()[:60] for x in (it.get("prompts") or []) if str(x).strip()]
+        ng = [str(x).strip()[:60] for x in (it.get("neg_prompts") or []) if str(x).strip()]
+        try:
+            ms = float(it.get("min_score") or 0)
+        except Exception:
+            ms = 0.0
+        ms = max(0.0, min(0.99, ms))
+        iid = str(it.get("id") or "").strip()
+        if not iid.startswith("u_"):
+            iid = "u_" + hashlib.md5(name.encode("utf-8")).hexdigest()[:8]
+        items.append({"id": iid, "name": name, "prompts": ps[:12] or [name],
+                      "neg_prompts": ng[:12], "min_score": round(ms, 2)})
+    hidden = [str(x) for x in (payload.get("hidden") or []) if str(x).strip()]
+    d = {"items": items, "hidden": hidden}
+    tmp = CUSTOM_PATH + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, CUSTOM_PATH)
+    except Exception as e:
+        return {"ok": False, "msg": f"写入失败：{type(e).__name__}: {e}"}
+    return {"ok": True, "items": len(items), "hidden": len(hidden)}
+
+
+MODEL_DIR_HQ = os.path.join(os.path.dirname(DEFAULT_MODEL),
+                            "chinese-clip-vit-large-patch14")
+MODEL_PRESETS = {
+    "fast": ("快速（ViT-B/16）", DEFAULT_MODEL),
+    "hq": ("精确（ViT-L/14，约慢 3 倍）", MODEL_DIR_HQ),
+}
+
+
+def model_choices():
+    """给界面用的可选模型；目录不存在的不列出。"""
+    out = []
+    for key, (label, d) in MODEL_PRESETS.items():
+        onnx_dir = os.path.join(d, "onnx")
+        ok = os.path.isdir(onnx_dir) and any(
+            os.path.getsize(os.path.join(onnx_dir, f)) > 1024 * 1024
+            for f in os.listdir(onnx_dir) if f.endswith(".onnx"))
+        out.append({"key": key, "label": label, "ready": bool(ok)})
+    return out
+
+
+DET_CACHE = {}
+
+
+def get_detector(kind):
+    """专用检测器（有监督模型）按需加载：person=人形检测器，face=人脸检测器。"""
+    kind = (kind or "").strip().lower()
+    if not kind:
+        return None
+    if kind in DET_CACHE:
+        return DET_CACHE[kind]
+    if kind in ("person", "人物", "人"):
+        from detector import PersonDetector
+        DET_CACHE[kind] = PersonDetector(threads=8)
+        return DET_CACHE[kind]
+    if kind in ("face", "人脸"):
+        from detector import FaceDetector
+        DET_CACHE[kind] = FaceDetector()
+        return DET_CACHE[kind]
+    if kind in ("gender", "性别"):
+        from detector import GenderDetector
+        DET_CACHE[kind] = GenderDetector(face=get_detector("face"))
+        return DET_CACHE[kind]
+    return None
+
+
+def get_engine(which="fast"):
+    which = which if which in MODEL_PRESETS else "fast"
+    if "engines" not in STATE:
+        STATE["engines"] = {}
+    if which not in STATE["engines"]:
+        label, mdir = MODEL_PRESETS[which]
+        if not os.path.isdir(mdir):
+            raise RuntimeError("模型目录不存在：%s" % mdir)
+        STATE["msg"] = "正在加载%s模型（首次约 3~5 秒）..." % label
+        STATE["engines"][which] = ClipOnnx(model_dir=mdir, quantized=True)
+        STATE["engine"] = STATE["engines"][which]
+        if STATE["phase"] == "idle" and str(STATE["msg"]).startswith("正在加载"):
+            STATE["msg"] = "模型已就绪"
+    return STATE["engines"][which]
+
+
+def _size(p):
+    try:
+        return os.path.getsize(p)
+    except Exception:
+        return 0
+
+
+def _mtime(p):
+    try:
+        return round(os.path.getmtime(p), 1)
+    except Exception:
+        return 0
+
+
+# ------------------------- 作业（断点）持久化 -------------------------
+def job_path(root):
+    key = hashlib.md5(os.path.normcase(os.path.abspath(root)).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(JOB_DIR, key + ".json")
+
+
+def scan_sig(classes, model_key="fast"):
+    """类别名 + 提示词 + 专属负锚 + 检测器配置 + 模型指纹。任一项改了就重算。
+
+    检测器参数必须计入：人物的人脸线（face_threshold）直接改变"分数怎么来的"，
+    不改指纹就会拿旧分数当新结果（配置生效但数字没变，v1.8 踩过一次）。
+    """
+    raw = json.dumps([(c.get("name"), list(c.get("prompts") or []),
+                       list(c.get("neg_prompts") or []),
+                       c.get("detector") or "", c.get("gender") or "",
+                       float(c.get("face_threshold") or 0)) for c in classes],
+                     ensure_ascii=False, sort_keys=True)
+    return hashlib.md5((model_key + "|" + raw).encode("utf-8")).hexdigest()[:12]
+
+
+def _load_job(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _dump_job(path, obj):
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False)
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        return False
+
+
+def find_unfinished_job(root=None):
+    """查未完成的作业：给 root 查指定目录，不给则找最近更新的一个。"""
+    if root:
+        j = _load_job(job_path(root))
+        return j if j and not j.get("finished") else {}
+    best, best_t = {}, -1
+    try:
+        for fn in os.listdir(JOB_DIR):
+            if not fn.endswith(".json"):
+                continue
+            j = _load_job(os.path.join(JOB_DIR, fn))
+            if not j or j.get("finished"):
+                continue
+            t = float(j.get("updated") or 0)
+            if t > best_t:
+                best, best_t = j, t
+    except Exception:
+        pass
+    return best
+
+
+def job_brief(j):
+    if not j:
+        return {"exists": False}
+    return {"exists": True, "root": j.get("root", ""), "done": j.get("done", 0),
+            "total": j.get("total", 0), "classes": j.get("classes", []),
+            "sig": j.get("sig", ""), "count": len(j.get("results") or []),
+            "time": datetime.fromtimestamp(j["updated"]).strftime("%Y-%m-%d %H:%M")
+            if j.get("updated") else ""}
+
+
+# ------------------------- 扫描任务 -------------------------
+def _scan_log(line):
+    try:
+        with open(os.path.join(LOG_DIR, f"scan_{datetime.now():%Y%m%d}.log"), "a",
+                  encoding="utf-8") as f:
+            f.write(f"[{datetime.now():%H:%M:%S}] {line}\n")
+    except Exception:
+        pass
+
+
+def run_scan(cfg):
+    model_key = str(cfg.get("model") or "fast")
+    eng = get_engine(model_key)
+    classes = [(c["name"], c["prompts"], c.get("neg_prompts") or []) for c in cfg["classes"]]
+    eng.set_classes(classes)
+    sig = scan_sig(cfg["classes"], model_key)
+    names = [c[0] for c in classes]
+
+    # 每类专属下限只取 rules 里的 min_score；全局阈值单独参与判定。
+    # （v1.0 把扫描时的全局阈值也并进 thr_map，导致事后把滑块调低不生效）
+    thr = float(cfg.get("threshold", 0.72))
+    # 大模型有一套单独标定的下限（min_score_hq）：同批图上 L 系统性给高分，
+    # 沿用为 B 标定的阈值会让每个类普遍多报。这套值按"命中数量与 B 一致"
+    # 的分位对齐算出来（见 README 的 v1.9 说明），只在选精确模型时生效。
+    use_hq = (model_key == "hq")
+    thr_map = {c["name"]: float((c.get("min_score_hq") if use_hq else 0)
+                                or c.get("min_score") or 0) for c in cfg["classes"]}
+
+    # 有专用检测器的类（人物）：分数改由有监督模型给，阈值也用它自己的
+    # （CLIP 零样本判"人物"实测召回只有 40%，见 detector.py 顶部数据）
+    det_map = {}
+    for c in cfg["classes"]:
+        dt = str(c.get("detector") or "").strip()
+        if dt:
+            det_map[c["name"]] = {
+                "kind": dt,
+                "min": float(c.get("min_score_detector") or (0.6 if dt == "gender" else 0.5)),
+                "face": float(c.get("face_threshold") or 0.6),
+                "gender": c.get("gender"),      # gender 类：female / male
+            }
+
+    def eff_thr(name):
+        return det_map[name]["min"] if name in det_map else max(thr, thr_map[name])
+
+    root = cfg["root"]
+    mode = cfg.get("mode", "both")
+    max_files = int(cfg.get("max_files", 0) or 0)
+    frames_cfg = int(cfg.get("frames", 0) or 0)      # 0 = 按时长自动
+    tiles = int(cfg.get("tiles", 0) or 0)            # 0/1/2 精细模式级别
+    incremental = bool(cfg.get("incremental"))
+    resume = bool(cfg.get("resume"))
+
+    jp = job_path(root)
+    old = _load_job(jp) if (incremental or resume) else {}
+    if old and os.path.normcase(old.get("root", "")) != os.path.normcase(os.path.abspath(root)):
+        old = {}
+
+    with LOCK:
+        STATE.update({"phase": "walk", "msg": "正在扫描目录...", "results": [],
+                      "done": 0, "hits": 0, "errors": [], "threshold": thr,
+                      "classes": names, "thr_map": thr_map, "root": root,
+                      "skipped": 0, "broken": 0, "started": time.time(), "stop": False,
+                      "resumed": 0, "retried": 0, "saved_at": 0.0, "saved_n": 0,
+                      "job": jp, "model_key": model_key})
+
+    imgs, vids = walk_media(root, mode, max_files)
+
+    # 0 字节占位/未下载完的文件直接跳过，不当作识别失败
+    before = len(imgs) + len(vids)
+    imgs = [p for p in imgs if _size(p) >= 1024]
+    vids = [p for p in vids if _size(p) >= 1024]
+    broken = before - len(imgs) - len(vids)
+    with LOCK:
+        STATE["broken"] = broken
+
+    # ---- 复用：同指纹 + 文件未被改动 ----
+    prev, keep = {}, []
+    if old:
+        allowed = set(imgs) | set(vids)
+        for r in old.get("results") or []:
+            p = r.get("path")
+            if not p or p not in allowed or not r.get("mtime"):
+                continue
+            if r.get("sig") and r["sig"] != sig:
+                continue          # 识别项变过，旧分数不可比，重算
+            prev[p] = (r.get("size") or 0, r.get("mtime") or 0)
+            keep.append(r)
+
+    def fresh(p):
+        if p not in prev:
+            return True
+        sz, mt = prev[p]
+        try:
+            st = os.stat(p)
+        except Exception:
+            return True
+        return not (abs(st.st_size - sz) < 1 and abs(st.st_mtime - mt) < 1)
+
+    total_all = len(imgs) + len(vids)
+    imgs = [p for p in imgs if fresh(p)]
+    vids = [p for p in vids if fresh(p)]
+    skipped = total_all - (len(imgs) + len(vids))
+    keep = [r for r in keep if not fresh(r["path"])]
+
+    total = len(imgs) + len(vids)
+    with LOCK:
+        STATE["total"] = total + len(keep)
+        STATE["done"] = len(keep)
+        STATE["skipped"] = skipped
+        STATE["resumed"] = len(keep)
+        STATE["results"].extend(keep)
+        STATE["hits"] = sum(1 for r in keep if r.get("hit"))
+        STATE["phase"] = "scan"
+        STATE["msg"] = (f"待处理：图片 {len(imgs)} 张，视频 {len(vids)} 个"
+                        + (f"（续扫复用 {len(keep)} 个）" if keep else "")
+                        + (f"（跳过 {broken} 个空/损坏文件）" if broken else ""))
+
+    t0 = time.time()
+
+    def snapshot(finished=False):
+        with LOCK:
+            el = time.time() - t0
+            return {
+                "version": 3, "sig": sig, "root": root, "classes": names,
+                "model": model_key,
+                "class_defs": [{"name": c[0], "prompts": c[1],
+                                "neg_prompts": c[2] if len(c) > 2 else []}
+                               for c in classes],
+                "threshold": thr, "thr_map": thr_map, "mode": mode,
+                "tiles": tiles, "frames": frames_cfg,
+                "started": STATE["started"], "updated": time.time(),
+                "finished": time.time() if finished else None,
+                "total": STATE["total"], "done": STATE["done"],
+                "results": list(STATE["results"]), "errors": list(STATE["errors"]),
+            }
+
+    stat = {"n": 0, "t": time.time()}
+
+    def save(force=False, finished=False):
+        now = time.time()
+        with LOCK:
+            grew = len(STATE["results"]) - stat["n"]
+        if not force and grew < SAVE_EVERY_N and (now - stat["t"]) < SAVE_EVERY_SEC:
+            return
+        snap = snapshot(finished=finished)
+        if _dump_job(jp, snap):
+            with LOCK:
+                STATE["saved_at"] = time.time()
+                STATE["saved_n"] = len(snap["results"])
+            stat["n"] = len(snap["results"])
+            stat["t"] = now
+
+    def push(row):
+        with LOCK:
+            STATE["results"].append(row)
+            if row["hit"]:
+                STATE["hits"] += 1
+        mark_done()
+
+    def mark_done(k=1):
+        """done 按"已处理个数"累加，失败的文件也算处理过，进度才不会卡住"""
+        with LOCK:
+            STATE["done"] += k
+            STATE["elapsed"] = time.time() - t0
+            STATE["speed"] = STATE["done"] / max(1e-6, STATE["elapsed"])
+        save()
+
+    def progress(msg=None):
+        with LOCK:
+            STATE["elapsed"] = time.time() - t0
+            STATE["speed"] = STATE["done"] / max(1e-6, STATE["elapsed"])
+            if msg:
+                STATE["msg"] = msg
+
+    def row_of(p, kind, sc, why=None, det_src=None):
+        hits = [names[j] for j in range(len(names)) if sc[j] >= eff_thr(names[j])]
+        row = {"path": p, "type": kind, "size": _size(p), "mtime": _mtime(p),
+               "top": names[int(sc.argmax())],
+               "top_score": round(float(sc.max()), 3),
+               "scores": {names[j]: round(float(sc[j]), 3) for j in range(len(names))},
+               "hit": bool(hits), "hits": hits, "time": None, "key": p, "sig": sig}
+        # 记录"命中的类分别是被哪句描述认出来的"，让人知道分数该往哪调
+        if why and hits:
+            row["why"] = {n: (why[j][0][:40], why[j][1])
+                          for j, n in enumerate(names) if n in hits}
+            for n in hits:
+                if n in det_map:
+                    k = det_map[n].get("kind") or "person"
+                    if k == "person_face":
+                        tip = ("用人脸检测器（YuNet）认出人脸"
+                               if (det_src or {}).get(n) == "face"
+                               else "用人形检测器（COCO person）兜住没露脸的")
+                    elif k == "gender":
+                        tip = ("用人脸性别分类器（genderage）判定，取图中最大的一张脸"
+                               + ("，判为女性" if (det_src or {}).get(n) == "female" else "，判为男性"))
+                    else:
+                        tip = "用人形检测器（COCO person）确认"
+                    row["why"][n] = (tip, row["scores"][n])
+        return row
+
+    def apply_detectors(img, sc):
+        """把有专用检测器的类，分数替换成检测器给的置信度（原地改 sc）。
+
+        kind="person"      只用人形检测器
+        kind="person_face" 人脸优先、人体兜底（v1.9）：
+            先问人脸检测器（YuNet，11.7ms，232KB）。认出真人脸就直接命中，
+                不用再跑人体检测器（省 22ms）——图里有脸就一定有人的道理，
+                而且实测 YOLO 漏掉的有人脸图有 48 张，这一路能补回来
+            没人脸才跑人形检测器（YOLOv10n/COCO person），兜住背影、侧身、
+                身体局部这类看不见脸但确实是人的图
+        """
+        src = {}
+        fcache = []          # 同一张图只找人脸一次（人物 + 性别共用 YuNet）
+        fcache2 = {}         # 同理，性别也按"女性/男性"两个类共用一次推理
+
+        def faces_of(im):
+            if not fcache:
+                fd = get_detector("face")
+                fcache.append(fd.faces(im) if fd is not None else [])
+            return fcache[0]
+
+        for cn, conf in det_map.items():
+            if cn not in names:
+                continue
+            i = names.index(cn)
+            try:
+                kind = conf.get("kind") or "person"
+                if kind == "person_face":
+                    fs = faces_of(img)
+                    fsc = float(fs[0]["score"]) if fs else 0.0
+                    fmin = float(conf.get("face") or 0.6)
+                    if fsc >= fmin:
+                        sc[i] = fsc
+                        src[cn] = "face"
+                        continue
+                    pd = get_detector("person")
+                    sc[i] = float(pd.score(img)) if pd is not None else 0.0
+                    src[cn] = "body"
+                elif kind == "gender":
+                    if "g" not in fcache2:
+                        gd = get_detector("gender")
+                        fcache2["g"] = gd.predict(img, faces_of(img)) if gd is not None else None
+                    r = fcache2["g"]
+                    if not r:
+                        continue
+                    which = conf.get("gender") or "female"
+                    sc[i] = float(r.get(which) or 0.0)
+                    src[cn] = which
+                else:
+                    det = get_detector(kind)
+                    if det is None:
+                        continue
+                    sc[i] = float(det.score(img))
+                    src[cn] = "body"
+            except Exception as e:
+                _scan_log("DETECTOR FAIL %s %s: %s" % (cn, type(e).__name__, e))
+        return src
+
+    # ---- 图片：逐张推理，失败的单独重试 ----
+    # 固定 B=1：量化模型下"同批有哪几张图"会让激活尺度漂移（同一张图 0.70~0.83），
+    # 逐张才可复现，而且实测比凑 8 张更快（18ms vs 20ms/张）
+    B = 1
+    for s in range(0, len(imgs), B):
+        if STATE["stop"]:
+            break
+        batch = imgs[s:s + B]
+        loaded, ok_paths, bad = [], [], []
+        for p in batch:
+            im = load_image(p)
+            if im is None:
+                bad.append(p)
+            else:
+                loaded.append(im)
+                ok_paths.append(p)
+        if loaded:
+            sc, why = eng.score(loaded, batch=B, tiles=tiles, explain=True)
+            for i, p in enumerate(ok_paths):
+                src = apply_detectors(loaded[i], sc[i]) if det_map else {}
+                push(row_of(p, "image", sc[i], why[i], src))
+        for p in bad:
+            row = None
+            for attempt in range(RETRIES):
+                time.sleep(0.25)
+                im = load_image(p)
+                if im is None:
+                    continue
+                try:
+                    sc1, why1 = eng.score([im], batch=1, tiles=tiles, explain=True)
+                    src1 = apply_detectors(im, sc1[0]) if det_map else {}
+                    row = row_of(p, "image", sc1[0], why1[0], src1)
+                    with LOCK:
+                        STATE["retried"] += 1
+                    break
+                except Exception:
+                    continue
+            if row:
+                push(row)
+            else:
+                with LOCK:
+                    STATE["errors"].append(f"{p} :: 解码失败（已重试 {RETRIES} 次）")
+                mark_done()
+        with LOCK:
+            cur = STATE["done"]
+        progress(f"图片 {min(cur, STATE['total'])}/{STATE['total']}")
+
+    # ---- 视频：抽帧后按类取全片最强帧 ----
+    for vi, v in enumerate(vids):
+        if STATE["stop"]:
+            break
+        with LOCK:
+            STATE["msg"] = f"视频 {vi+1}/{len(vids)}：{os.path.basename(v)[:40]}"
+        row, err = None, None
+        for attempt in range(RETRIES + 1):
+            try:
+                frs = video_frames(v, n_frames=(frames_cfg or None))
+                if not frs:
+                    raise RuntimeError("抽帧为空")
+                sc = eng.score([f[1] for f in frs], batch=B, tiles=tiles)
+                # 有专用检测器的类，逐帧用检测器覆盖（视频里"有没有人"同样不该靠 CLIP）
+                srcv = {}
+                if det_map:
+                    for j in range(len(frs)):
+                        s0 = apply_detectors(frs[j][1], sc[j])
+                        for kk, vv in s0.items():
+                            if srcv.get(kk) != "face" and vv == "face":
+                                srcv[kk] = "face"      # 任一帧认出人脸就算人脸
+                            else:
+                                srcv.setdefault(kk, vv)
+                # 按类取最强 2 帧均值：口径与抽帧数无关，也不被单帧噪声带偏
+                cls_max = aggregate_frames(sc, k=2)
+                best = int(cls_max.argmax())
+                hit_frames = []
+                for j in range(len(frs)):
+                    up = [names[k] for k in range(len(names))
+                          if sc[j][k] >= eff_thr(names[k])]
+                    if up:
+                        hit_frames.append((round(frs[j][0], 1), up))
+                # 帧数充足的视频，单帧闪现不算命中，至少 2 帧命中
+                need2 = len(frs) >= 6
+                hits = [names[j] for j in range(len(names))
+                        if cls_max[j] >= eff_thr(names[j])
+                        and (not need2 or sum(1 for h in hit_frames if names[j] in h[1]) >= 2)]
+                times = sorted({t for t, up in hit_frames if any(n in hits for n in up)})
+                row = {"path": v, "type": "video", "size": _size(v), "mtime": _mtime(v),
+                       "top": names[best], "top_score": round(float(cls_max[best]), 3),
+                       "scores": {names[j]: round(float(cls_max[j]), 3) for j in range(len(names))},
+                       "hit": bool(hits), "hits": hits,
+                       "time": times[0] if times else None,
+                       "hit_times": times[:20],
+                       "hit_frames": len(hit_frames), "frames": len(frs),
+                       "key": v, "sig": sig}
+                if srcv and hits:
+                    row["why"] = {}
+                    for n in hits:
+                        if n in det_map:
+                            k = det_map[n].get("kind") or "person"
+                            if k == "person_face":
+                                tip = ("用人脸检测器（YuNet）认出人脸"
+                                       if srcv.get(n) == "face"
+                                       else "用人形检测器（COCO person）兜住没露脸的")
+                            elif k == "gender":
+                                tip = ("用人脸性别分类器（genderage）判定，取全片置信最高的一帧"
+                                       + ("，判为女性" if srcv.get(n) == "female" else "，判为男性"))
+                            else:
+                                tip = "用人形检测器（COCO person）确认"
+                            row["why"][n] = (tip, row["scores"][n])
+                if attempt:
+                    with LOCK:
+                        STATE["retried"] += 1
+                break
+            except Exception as e:
+                err = f"{type(e).__name__}: {e}"
+                if attempt < RETRIES:
+                    time.sleep(0.5)
+        if row:
+            push(row)
+        else:
+            with LOCK:
+                STATE["errors"].append(f"{v} :: {err}")
+            mark_done()
+        progress()
+
+    # 用户中途点停止：作业必须保持"未完成"，否则下次没法续扫
+    stopped = bool(STATE["stop"])
+    with LOCK:
+        STATE["phase"] = "stopped" if stopped else "done"
+        STATE["running"] = False
+        STATE["elapsed"] = time.time() - t0
+        head = "已停止" if stopped else "完成"
+        STATE["msg"] = (f"{head}：处理 {STATE['done']}/{STATE['total']} 个"
+                        f"（复用 {STATE['resumed']}，空/损坏 {STATE['broken']}，"
+                        f"失败 {len(STATE['errors'])}），命中 {STATE['hits']} 个，"
+                        f"耗时 {STATE['elapsed']:.0f}s"
+                        + ("；断点已保存，可点「继续上次扫描」" if stopped else ""))
+    save(force=True, finished=not stopped)
+    _save_last(snapshot(finished=not stopped))
+    _scan_log(f"root={root} total={STATE['total']} done={STATE['done']} "
+              f"hits={STATE['hits']} errors={len(STATE['errors'])} "
+              f"elapsed={STATE['elapsed']:.0f}s tiles={tiles} thr={thr} "
+              f"{'STOPPED' if stopped else 'DONE'}")
+
+
+def _save_last(obj):
+    try:
+        tmp = LAST_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False)
+        os.replace(tmp, LAST_FILE)
+    except Exception:
+        pass
+
+
+def _load_last():
+    try:
+        with open(LAST_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def current_results():
+    """当前结果：优先内存；程序重启后内存为空，则回落到上次保存的结果"""
+    with LOCK:
+        if STATE["results"]:
+            return list(STATE["results"]), list(STATE["classes"]), dict(STATE["thr_map"])
+    last = _load_last()
+    return (last.get("results") or [], last.get("classes") or [], last.get("thr_map") or {})
+
+
+def group_of(path, root):
+    """按素材根目录下的第一层子目录分组（文件直接在根目录则归"(根目录)"）"""
+    try:
+        rel = os.path.relpath(path, root) if root else os.path.basename(path)
+    except Exception:
+        return "(未知)"
+    if rel.startswith(".."):
+        return os.path.dirname(path)
+    parts = rel.split(os.sep)
+    return parts[0] if len(parts) > 1 else "(根目录)"
+
+
+# ------------------------- HTTP -------------------------
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except Exception:
+            pass
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, ensure_ascii=False))
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        if u.path in ("/", "/index.html"):
+            with open(os.path.join(BASE, "app", "ui.html"), "rb") as f:
+                return self._send(200, f.read(), "text/html; charset=utf-8")
+        if u.path == "/api/meta":
+            rules = load_rules()
+            try:
+                info = get_engine().info()
+            except Exception as e:
+                info = {"error": str(e)}
+            info["version"] = VERSION
+            info["out_dir"] = OUT_DIR
+            return self._json({"rules": rules, "model": info,
+                               "models": model_choices(),
+                               "out_dir": OUT_DIR, "model_dir": DEFAULT_MODEL})
+        if u.path == "/api/status":
+            with LOCK:
+                d = {k: STATE[k] for k in ("phase", "msg", "total", "done", "hits",
+                                           "elapsed", "speed", "threshold", "thr_map",
+                                           "classes", "root", "skipped", "broken", "running",
+                                           "saved_at", "saved_n", "resumed", "retried", "model_key")}
+                d["results"] = STATE["results"]
+                d["errors"] = STATE["errors"][:20]
+            return self._json(d)
+        if u.path == "/api/last":
+            d = _load_last()
+            d["results"] = (d.get("results") or [])[:20000]
+            return self._json(d)
+        if u.path == "/api/job":
+            root = unquote(q.get("root", [""])[0]).strip()
+            return self._json(job_brief(find_unfinished_job(root or None)))
+        if u.path == "/thumb":
+            return self._thumb(unquote(q.get("p", [""])[0]),
+                               int(q.get("w", ["360"])[0] or 360))
+        if u.path == "/api/video":
+            return self._video(unquote(q.get("p", [""])[0]))
+        if u.path == "/api/frame":
+            return self._frame(unquote(q.get("p", [""])[0]),
+                               float(q.get("t", ["1"])[0] or 1))
+        if u.path == "/api/open":
+            target = unquote(q.get("p", [""])[0])
+            if os.path.exists(target):
+                os.startfile(target)
+                return self._json({"ok": True})
+            return self._json({"ok": False}, 404)
+        if u.path == "/api/reveal":
+            target = unquote(q.get("p", [""])[0])
+            if os.path.exists(target):
+                subprocess.Popen(["explorer", "/select,", os.path.normpath(target)])
+                return self._json({"ok": True})
+            return self._json({"ok": False}, 404)
+        if u.path == "/api/csv":
+            return self._csv(float(q.get("thr", ["0.72"])[0]), q.get("root", [""])[0])
+        self._send(404, "not found", "text/plain")
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n) if n else b"{}"
+        try:
+            body = json.loads(raw.decode("utf-8") or "{}")
+        except Exception:
+            body = {}
+
+        if u.path == "/api/pick":
+            try:
+                return self._json({"path": pick_dir()})
+            except Exception as e:
+                return self._json({"path": "", "error": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/rules/save":
+            r = save_custom(body)
+            if r.get("ok"):
+                r["rules"] = load_rules()
+            return self._json(r)
+        if u.path == "/api/probe":
+            try:
+                return self._json(run_probe(body))
+            except Exception as e:
+                return self._json({"ok": False, "msg": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/scan":
+            if STATE["running"]:
+                return self._json({"ok": False, "msg": "已有任务在运行"})
+            root = (body.get("root") or "").strip().strip('"')
+            if not os.path.isdir(root):
+                return self._json({"ok": False, "msg": "目录不存在，请重新选择"})
+            if not (body.get("classes") or []):
+                return self._json({"ok": False, "msg": "请至少选择一个识别项"})
+            STATE["running"] = True
+            # 先切到"准备中"，避免界面轮询到上一轮的 done 状态
+            with LOCK:
+                STATE.update({"phase": "walk", "msg": "正在启动...", "results": [],
+                              "done": 0, "hits": 0, "total": 0, "stop": False})
+
+            def worker():
+                try:
+                    run_scan(body)
+                except Exception as e:
+                    import traceback
+                    _scan_log("SCAN ERROR " + traceback.format_exc().replace("\n", " | "))
+                    with LOCK:
+                        STATE["phase"] = "error"
+                        STATE["msg"] = f"出错：{type(e).__name__}: {e}"
+                finally:
+                    STATE["running"] = False
+
+            threading.Thread(target=worker, daemon=True).start()
+            return self._json({"ok": True})
+        if u.path == "/api/stop":
+            STATE["stop"] = True
+            return self._json({"ok": True})
+        if u.path == "/api/export":
+            return self._json(export_hits(body))
+        if u.path == "/api/opendir":
+            d = body.get("dir") or OUT_DIR
+            if os.path.isdir(d):
+                os.startfile(d)
+                return self._json({"ok": True})
+            return self._json({"ok": False})
+        self._send(404, "not found", "text/plain")
+
+    # --- 缩略图（带磁盘缓存，视频抓一帧，支持按需大图） ---
+    def _thumb(self, p, w=360):
+        if not p or not os.path.isfile(p):
+            return self._send(404, b"", "image/jpeg")
+        w = max(160, min(2048, int(w)))
+        ext = os.path.splitext(p)[1].lower()
+        try:
+            key = hashlib.md5(f"{p}|{os.path.getsize(p)}|{int(os.path.getmtime(p))}|{w}"
+                              .encode("utf-8")).hexdigest()
+        except Exception:
+            key = hashlib.md5(f"{p}|{w}".encode("utf-8")).hexdigest()
+        cache = os.path.join(THUMB_DIR, key + ".jpg")
+        try:
+            if os.path.exists(cache) and os.path.getsize(cache) > 256:
+                with open(cache, "rb") as f:
+                    return self._send(200, f.read(), "image/jpeg")
+        except Exception:
+            pass
+
+        im = video_thumb(p, long_edge=w) if ext in VIDEO_EXT else load_image(p)
+        if im is None:
+            return self._send(404, b"", "image/jpeg")
+        try:
+            im.thumbnail((w, w), resample=1)
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, "JPEG", quality=82)
+            data = buf.getvalue()
+            try:
+                with open(cache, "wb") as f:
+                    f.write(data)
+            except Exception:
+                pass
+            self._send(200, data, "image/jpeg", {"Cache-Control": "max-age=86400"})
+        except Exception:
+            self._send(404, b"", "image/jpeg")
+
+    # --- 抓指定时间点的一帧（命中帧预览） ---
+    def _frame(self, p, t):
+        if not p or not os.path.isfile(p):
+            return self._send(404, b"", "image/jpeg")
+        im = video_thumb(p, at=max(0.0, t), long_edge=720)
+        if im is None:
+            return self._send(404, b"", "image/jpeg")
+        try:
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, "JPEG", quality=82)
+            self._send(200, buf.getvalue(), "image/jpeg")
+        except Exception:
+            self._send(404, b"", "image/jpeg")
+
+    # --- 视频流（支持 Range，可拖动进度条 / 跳到命中时间） ---
+    def _video(self, p):
+        if not p or not os.path.isfile(p):
+            return self._send(404, b"", "text/plain")
+        size = os.path.getsize(p)
+        ctype = mimetypes.guess_type(p)[0] or "application/octet-stream"
+        start, end = 0, size - 1
+        rng = self.headers.get("Range") or ""
+        m = re.match(r"bytes=(\d*)-(\d*)", rng.strip())
+        code = 200
+        if m:
+            if m.group(1):
+                start = int(m.group(1))
+            if m.group(2):
+                end = int(m.group(2))
+            elif not m.group(1):
+                start = 0
+            if not m.group(1) and m.group(2):   # bytes=-5000 末尾 N 字节
+                start = max(0, size - int(m.group(2)))
+                end = size - 1
+            end = min(end, size - 1)
+            if start > end:
+                start = 0
+            code = 206
+        length = end - start + 1
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        try:
+            with open(p, "rb") as f:
+                f.seek(start)
+                left = length
+                while left > 0 and not self.wfile.closed:
+                    chunk = f.read(min(262144, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except Exception:
+            pass
+
+    def _csv(self, thr, root=""):
+        rows, names, thr_map = current_results()
+        root = root or (_load_last().get("root") or "")
+        dline = det_lines()
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["分组", "相对路径", "路径", "类型", "大小MB", "修改时间",
+                    "最高类别", "最高分", "当前阈值命中", "命中帧时间(s)"] + names)
+        for r in rows:
+            hits = [n for n in names
+                    if float(r["scores"].get(n, 0)) >= dline.get(n, max(thr, thr_map.get(n, 0)))]
+            try:
+                rel = os.path.relpath(r["path"], root) if root else r["path"]
+            except Exception:
+                rel = r["path"]
+            w.writerow([group_of(r["path"], root), rel, r["path"], r["type"],
+                        round((r.get("size") or 0) / 1048576, 2),
+                        r.get("mtime") or "", r.get("top"), r.get("top_score"),
+                        "、".join(hits), r.get("time") if r.get("time") is not None else ""]
+                       + [r["scores"].get(n, "") for n in names])
+        data = ("\ufeff" + buf.getvalue()).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Disposition",
+                         f'attachment; filename="scan_{datetime.now():%Y%m%d_%H%M}.csv"')
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except Exception:
+            pass
+
+
+class _BrowseInfoW(ctypes.Structure):
+    """SHBrowseForFolderW 所需的 BROWSEINFO 结构（Unicode 版）。"""
+    _fields_ = [
+        ("hwndOwner", wintypes.HWND),
+        ("pidlRoot", ctypes.c_void_p),
+        ("pszDisplayName", wintypes.LPWSTR),
+        ("lpszTitle", wintypes.LPCWSTR),
+        ("ulFlags", wintypes.UINT),
+        ("lpfn", ctypes.c_void_p),
+        ("lParam", wintypes.LPARAM),
+        ("iImage", ctypes.c_int),
+    ]
+
+
+# BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX
+_BIF_FLAGS = 0x00000001 | 0x00000040 | 0x00000010
+
+
+def pick_dir():
+    """弹出 Windows 原生目录选择框。
+
+    直接通过 ctypes 调用 Shell32 的 SHBrowseForFolderW，不再经 powershell
+    中转：避免执行策略 / STA / 代码页导致的中文乱码与"点了没反应"。
+    返回用户选中的目录；取消返回空串；异常由调用方捕获并提示。
+    """
+    shell32 = ctypes.windll.shell32
+    ole32 = ctypes.windll.ole32
+    # 64 位下必须显式声明指针类型：ctypes 默认 restype=c_int 会截断 PIDL 指针，
+    # 导致"真正选中目录"时 SHGetPathFromIDListW 拿到坏指针而崩溃。
+    shell32.SHBrowseForFolderW.argtypes = [ctypes.POINTER(_BrowseInfoW)]
+    shell32.SHBrowseForFolderW.restype = ctypes.c_void_p
+    shell32.SHGetPathFromIDListW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR]
+    shell32.SHGetPathFromIDListW.restype = wintypes.BOOL
+    ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    ole32.CoTaskMemFree.restype = None
+
+    display = ctypes.create_unicode_buffer(260)
+    info = _BrowseInfoW()
+    info.hwndOwner = None
+    info.pidlRoot = None
+    info.pszDisplayName = ctypes.cast(display, wintypes.LPWSTR)
+    info.lpszTitle = "选择要筛查的素材目录"
+    info.ulFlags = _BIF_FLAGS
+    info.lpfn = None
+    info.lParam = 0
+    info.iImage = 0
+
+    pidl = shell32.SHBrowseForFolderW(ctypes.byref(info))
+    if not pidl:
+        return ""  # 用户取消
+    try:
+        path = ctypes.create_unicode_buffer(1024)
+        if shell32.SHGetPathFromIDListW(pidl, path):
+            return path.value
+        return ""
+    finally:
+        ole32.CoTaskMemFree(pidl)
+
+
+def export_hits(cfg):
+    """按"前端当前阈值"把命中文件复制到 out/导出_时间/类别/ 下
+    阈值以界面为准，避免界面显示命中、导出却漏掉（或反之）。
+    keep_tree=True 时保留素材目录内的相对路径，便于回溯来源。
+    """
+    thr = float(cfg.get("threshold", 0.72))
+    thr_map = cfg.get("thr_map") or {}
+    only = set(cfg.get("classes") or [])
+    keep_tree = bool(cfg.get("keep_tree"))
+    results, _, saved_map = current_results()
+    root = _load_last().get("root") or ""
+    if not thr_map:
+        thr_map = saved_map
+    picked = []
+    dline = det_lines()
+    for r in results:
+        for c, v in r["scores"].items():
+            if only and c not in only:
+                continue
+            line = dline.get(c)
+            if line is None:
+                line = max(thr, float(thr_map.get(c, 0) or 0))
+            if float(v) >= line:
+                picked.append((r, c))
+    if not picked:
+        return {"ok": False, "msg": "当前阈值下没有命中的素材，可调低阈值再试"}
+
+    tag = datetime.now().strftime("%Y%m%d_%H%M")
+    dest_root = os.path.join(OUT_DIR, f"导出_{tag}")
+    n, fail = 0, 0
+    # 同名不同目录的文件，平铺时会互相覆盖：保留一份来源清单
+    clash = {}
+    for r, c in picked:
+        d = os.path.join(dest_root, _safe(c))
+        if keep_tree and root:
+            try:
+                sub = os.path.dirname(os.path.relpath(r["path"], root))
+                if sub and not sub.startswith(".."):
+                    d = os.path.join(d, sub)
+            except Exception:
+                pass
+        os.makedirs(d, exist_ok=True)
+        name = os.path.basename(r["path"])
+        dst = os.path.join(d, name)
+        if os.path.exists(dst):
+            k = os.path.join(d, name)
+            clash[k] = clash.get(k, 1) + 1
+            stem, ext = os.path.splitext(name)
+            dst = os.path.join(d, f"{stem}_{clash[k]}{ext}")
+        try:
+            shutil.copy2(r["path"], dst)
+            n += 1
+        except Exception:
+            fail += 1
+    if n:
+        os.startfile(dest_root)
+    return {"ok": True, "dir": dest_root, "copied": n, "fail": fail}
+
+
+def _safe(name):
+    bad = '\\/:*?"<>|'
+    for ch in bad:
+        name = name.replace(ch, "_")
+    return name.strip() or "未命名"
+
+
+class LocalServer(ThreadingHTTPServer):
+    """Windows 上 allow_reuse_address=True 会让两个进程抢同一端口
+    （谁先 listen 谁收连接，后绑的那个看起来"启动成功"却收不到请求），
+    所以这里关掉地址复用，并在选端口时先探测是否已有人监听。"""
+    allow_reuse_address = False
+    daemon_threads = True
+
+
+def _port_busy(p):
+    with socket.socket() as s:
+        s.settimeout(0.2)
+        try:
+            return s.connect_ex(("127.0.0.1", p)) == 0
+        except Exception:
+            return False
+
+
+def free_port(start=8765):
+    for p in range(start, start + 40):
+        if _port_busy(p):
+            continue
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", p))
+                return p
+            except OSError:
+                continue
+    return start
+
+
+def already_running(port=8765):
+    """确认对方确实是 MediaScout，而不是占着端口的别的程序"""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/meta", timeout=1.5) as r:
+            if r.status != 200:
+                return False
+            d = json.loads(r.read().decode("utf-8", "ignore"))
+            return isinstance(d.get("rules"), dict) and "presets" in d["rules"]
+    except Exception:
+        return False
+
+
+def main():
+    # MEDIACSCOUT_MULTI=1 时允许多开（回归测试、临时对比版本用），默认仍单实例
+    if os.environ.get("MEDIACSCOUT_MULTI") != "1" and already_running(8765):
+        webbrowser.open("http://127.0.0.1:8765/")
+        print("检测到程序已在运行，已为你打开页面（本窗口可关闭）。")
+        time.sleep(2)
+        return
+
+    port = int(os.environ.get("MEDIACSCOUT_PORT") or 0) or free_port()
+    if _port_busy(port):
+        raise SystemExit(f"端口 {port} 已被其它程序占用，请换一个（设置 MEDIACSCOUT_PORT）")
+    srv = LocalServer(("127.0.0.1", port), Handler)
+    url = f"http://127.0.0.1:{port}/"
+    print("=" * 62)
+    print(f"  MediaScout 本地媒体筛查台 v{VERSION}")
+    print(f"  地址：{url}")
+    print("  全部识别在本机 CPU 完成，素材不会离开这台电脑")
+    print("  关闭本窗口即退出（或在此按 Ctrl+C）")
+    print("=" * 62, flush=True)
+    if not os.environ.get("MEDIACSCOUT_NO_BROWSER"):
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

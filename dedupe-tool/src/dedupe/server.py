@@ -101,12 +101,26 @@ class AppState(object):
         self.logs.append(line)
         if len(self.logs) > 500:
             self.logs = self.logs[-500:]
-        print(line, flush=True)
+        try:
+            print(line, flush=True)
+        except Exception:
+            # ★ v2.0.24：控制台编码不认某些字符（GBK 撞上 emoji，例如路径里
+            #   的 U+26AB ⚫️）时，以前直接抛 UnicodeEncodeError —— 而 log()
+            #   是从 build_folder_groups 内部调用的，异常一路穿到扫描主流程的
+            #   except，把**整目录重复结果整体丢弃**（folder_groups=[]）。
+            #   实测 2026-12-13 全盘扫描：已识别出 21 个整目录重复组，只因最后
+            #   一个 emoji 路径打日志失败而全部作废。日志永远不该有能力中断业务。
+            try:
+                enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+                print(line.encode(enc, "replace").decode(enc, "replace"),
+                      flush=True)
+            except Exception:
+                pass
 
 
 STATE = None
 
-VERSION = "2.0.23"
+VERSION = "2.0.25"
 
 
 def _graceful_exit(st, delay=0.35):

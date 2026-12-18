@@ -1,0 +1,21 @@
+@echo off
+title MediaScout v1.9.3
+cd /d "%~dp0"
+
+if not exist "runtime\py312\python.exe" (
+    echo [ERROR] runtime\py312\python.exe not found.
+    echo Please keep the folder C:\本地模型区\MediaScout complete.
+    pause
+    exit /b 1
+)
+
+echo Starting MediaScout ...
+echo All recognition runs on this PC. Nothing is uploaded.
+echo Keep this window open. Close it to quit.
+echo.
+
+".\runtime\py312\python.exe" "app\server.py"
+
+echo.
+echo MediaScout exited.
+pause

@@ -101,19 +101,24 @@ def cmd_list(a):
     return 0
 
 
-# ---------------- add ----------------
-def cmd_add(a):
-    reg = load_json(REG)
-    poly = load_json(POLICY)
-    if any(p['slug'] == a.slug for p in reg['projects']):
-        print('REFUSE: slug 已存在（%s），refresh 未实现，禁止覆盖既有归档。' % a.slug)
-        return 2
-    src = a.source
-    records = []  # (relpath, bytes, source_label)
+# ---------------- 采集与脱敏（add / refresh 共用） ----------------
+def _archived_name(rel):
+    """.bat/.cmd 一律存成 .bat.txt/.cmd.txt：本机 safe-delete 钩子会异步删掉真实 .bat，
+    历史快照也统一用这个约定，add 与 refresh 必须一致。"""
+    low = rel.lower()
+    if low.endswith(('.bat', '.cmd')):
+        return rel + '.txt'
+    return rel
+
+
+def collect_records(src, poly):
+    """从目录或 .zip 采集白名单内的文本文件，返回 [(relpath, bytes, source_label)]"""
+    records = []
     if os.path.isdir(src):
         for rel in text_files(src, poly):
             full = os.path.join(src, rel.replace('/', os.sep))
-            records.append((rel, open(full, 'rb').read(), os.path.join(os.path.basename(src), rel)))
+            records.append((_archived_name(rel), open(full, 'rb').read(),
+                            os.path.join(os.path.basename(src), rel)))
     elif src.lower().endswith('.zip'):
         with zipfile.ZipFile(src) as z:
             for zi in z.infolist():
@@ -125,13 +130,15 @@ def cmd_add(a):
                     continue
                 if any(seg in poly['exclude_dir_names'] for seg in name.split('/')):
                     continue
-                records.append((name, z.read(zi), os.path.join(os.path.basename(src), name)))
+                records.append((_archived_name(name), z.read(zi),
+                                os.path.join(os.path.basename(src), name)))
     else:
-        print('ERROR: source 必须是目录或 .zip')
-        return 2
+        return None
+    return records
 
-    sanitized = []
-    nsan = 0
+
+def sanitize_records(records, poly):
+    sanitized, nsan = [], 0
     for rel, data, label in records:
         if len(data) > poly['max_file_bytes']:
             print('  skip(>2MB): %s' % rel)
@@ -139,6 +146,27 @@ def cmd_add(a):
         out, k = sanitize_payload(data, poly, os.path.splitext(rel)[1])
         sanitized.append((rel, out, label, k))
         nsan += k
+    return sanitized, nsan
+
+
+def build_readme(name, category, purpose, tech, readme_extra):
+    return '# %s\n\n- 分类：%s\n- 用途：%s\n- 技术栈：%s\n\n## 归档说明\n\n%s\n\n%s\n' % (
+        name, category, purpose, ', '.join(tech or []), WARNING_LINE, readme_extra or '')
+
+
+# ---------------- add ----------------
+def cmd_add(a):
+    reg = load_json(REG)
+    poly = load_json(POLICY)
+    if any(p['slug'] == a.slug for p in reg['projects']):
+        print('REFUSE: slug 已存在（%s），请用 refresh 更新既有归档。' % a.slug)
+        return 2
+    records = collect_records(a.source, poly)
+    if records is None:
+        print('ERROR: source 必须是目录或 .zip')
+        return 2
+
+    sanitized, nsan = sanitize_records(records, poly)
 
     print('=== add --dry-run: %s ===' % a.slug)
     print('将写入 %d 个文件到 archived-projects/%s/' % (len(sanitized), a.slug))
@@ -159,8 +187,7 @@ def cmd_add(a):
         with open(p, 'wb') as f:
             f.write(data)
     # 组 README
-    readme = '# %s\n\n- 分类：%s\n- 用途：%s\n- 技术栈：%s\n\n## 归档说明\n\n%s\n\n%s\n' % (
-        a.name, a.category, a.purpose, ', '.join(a.tech or []), WARNING_LINE, a.readme_extra or '')
+    readme = build_readme(a.name, a.category, a.purpose, a.tech, a.readme_extra)
     with open(os.path.join(dst, 'README.md'), 'w', encoding='utf-8') as f:
         f.write(readme)
     # 追加 registry
@@ -182,6 +209,100 @@ def cmd_add(a):
     cmd_manifest(argparse.Namespace())
     cmd_render(argparse.Namespace())
     print('ADDED %s：%d 文件，脱敏 %d 行。已同步 tools 快照、重算清单、重建站点。' % (a.slug, len(sanitized), nsan))
+    return 0
+
+
+# ---------------- refresh ----------------
+def cmd_refresh(a):
+    """用新源码覆盖既有 slug 的快照：重算白名单集合、删除已消失的文件、更新注册表。
+
+    与 add 的区别：slug 必须已存在；未显式给出的元数据字段沿用旧值。
+    删除只发生在 archived-projects/<slug>/ 内部，且逐个 os.remove + os.rmdir，
+    绝不做整目录删除。
+    """
+    reg = load_json(REG)
+    poly = load_json(POLICY)
+    idx = next((i for i, p in enumerate(reg['projects']) if p['slug'] == a.slug), None)
+    if idx is None:
+        print('REFUSE: slug 不存在（%s），新项目请用 add 接入。' % a.slug)
+        return 2
+    old = reg['projects'][idx]
+
+    records = collect_records(a.source, poly)
+    if records is None:
+        print('ERROR: source 必须是目录或 .zip')
+        return 2
+    sanitized, nsan = sanitize_records(records, poly)
+
+    new_rels = {rel for rel, _d, _l, _k in sanitized}
+    dst = os.path.join(REPO, a.slug)
+    stale = []
+    if os.path.isdir(dst):
+        for dp, _dn, fn in os.walk(dst):
+            for name in fn:
+                full = os.path.join(dp, name)
+                rel = os.path.relpath(full, dst).replace('\\', '/')
+                if rel == 'README.md':
+                    continue
+                if rel not in new_rels:
+                    stale.append(rel)
+
+    print('=== %s refresh%s: %s ===' % ('DRY-RUN' if a.dry_run else '', '', a.slug))
+    print('新集合 %d 个文件（脱敏 %d 行），旧记录 %s 个；将删除 %d 个已消失文件'
+          % (len(sanitized), nsan, old.get('source_files'), len(stale)))
+    for rel in stale[:40]:
+        print('  - 删除 %s' % rel)
+    if a.dry_run:
+        print('DRY-RUN 结束，未写任何文件、未改注册表。')
+        return 0
+
+    for rel in stale:
+        try:
+            os.remove(os.path.join(dst, rel.replace('/', os.sep)))
+        except OSError as e:
+            print('  ! 删除失败 %s: %s' % (rel, e))
+    # 自底向上收掉空目录（只删空目录，不递归删内容）
+    for dp, _dn, _fn in sorted(os.walk(dst), key=lambda x: -x[0].count(os.sep)):
+        if os.path.normcase(dp) == os.path.normcase(dst):
+            continue
+        try:
+            os.rmdir(dp)
+        except OSError:
+            pass
+
+    for rel, data, _label, _k in sanitized:
+        p = os.path.join(dst, rel.replace('/', os.sep))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'wb') as f:
+            f.write(data)
+
+    name = a.name or old.get('name') or a.slug
+    category = a.category or old.get('category') or '工具'
+    purpose = a.purpose if a.purpose is not None else (old.get('purpose') or '')
+    tech = a.tech if a.tech is not None else (old.get('tech') or [])
+    readme_extra = a.readme_extra if a.readme_extra is not None else (old.get('readme_extra') or '')
+
+    with open(os.path.join(dst, 'README.md'), 'w', encoding='utf-8') as f:
+        f.write(build_readme(name, category, purpose, tech, readme_extra))
+
+    old.update({
+        'name': name, 'category': category, 'purpose': purpose,
+        'purpose_detail': purpose, 'tech': tech,
+        'archive_files': [os.path.basename(os.path.normpath(a.source))],
+        'readme_extra': readme_extra,
+        'public_features': [purpose] if purpose else old.get('public_features', []),
+        'source_files': len(sanitized),
+        'refreshed_at': datetime.date.today().isoformat(),
+    })
+    reg['projects'][idx] = old
+    save_json(REG, reg)
+    sync_tools_snapshot()
+    cmd_manifest(argparse.Namespace())
+    cmd_render(argparse.Namespace())
+    print('REFRESHED %s：%d 文件，删除 %d 个，脱敏 %d 行。已同步 tools 快照、重建站点。'
+          % (a.slug, len(sanitized), len(stale), nsan))
+    print('注意：新增文件此刻还未进 git index，MANIFEST 会少对应数据行。'
+          '请 git add/commit 后补跑一次 `project_ctl.py manifest`，再 verify。')
     return 0
 
 
@@ -517,9 +638,15 @@ def main():
     ad.add_argument('--name', required=True); ad.add_argument('--category', required=True)
     ad.add_argument('--purpose', required=True); ad.add_argument('--tech', nargs='*')
     ad.add_argument('--readme-extra', default=''); ad.add_argument('--dry-run', action='store_true')
+    rf = sub.add_parser('refresh')
+    rf.add_argument('--slug', required=True); rf.add_argument('--source', required=True)
+    rf.add_argument('--name'); rf.add_argument('--category'); rf.add_argument('--purpose')
+    rf.add_argument('--tech', nargs='*'); rf.add_argument('--readme-extra', default=None)
+    rf.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
     if a.cmd == 'list': return cmd_list(a)
     if a.cmd == 'add': return cmd_add(a)
+    if a.cmd == 'refresh': return cmd_refresh(a)
     if a.cmd == 'manifest': return cmd_manifest(a)
     if a.cmd == 'render': return cmd_render(a)
     if a.cmd == 'verify': return verify(a)

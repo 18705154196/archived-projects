@@ -1,0 +1,25 @@
+{
+  "_说明": "内容筛查规则。改这里就能换类别/阈值；engine.root 指向打分引擎（默认本机 MediaScout）。",
+  "engine": {
+    "type": "mediascout",
+    "root": "<模型根目录>\\MediaScout",
+    "python": "",
+    "model_dir": "<模型目录>",
+    "quantized": true,
+    "threads": 6,
+    "tiles": 1,
+    "frames": 12
+  },
+  "classes": {
+    "乌龟": {
+      "prompts": ["一只乌龟", "水里的乌龟", "龟缸里的乌龟", "乌龟的龟壳特写"],
+      "threshold": 0.72,
+      "action": "delete"
+    },
+    "鱼": {
+      "prompts": ["一条鱼", "鱼缸里的鱼", "水族箱里的鱼"],
+      "threshold": 0.72,
+      "action": "delete"
+    }
+  }
+}

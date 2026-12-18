@@ -132,7 +132,7 @@
     },
     {
       "slug": "dedupe-tool",
-      "name": "视频图片去重工具",
+      "name": "视频图片去重工具 v2.0.25",
       "category": "工具",
       "purpose": "离线视频与图片重复文件查重工具：按大小→采样指纹→全量哈希三级漏斗找重复，同时给出重复文件夹与重复安装程序，可自动跳过程序资源图标。",
       "purpose_detail": "离线视频与图片重复文件查重工具：按大小→采样指纹→全量哈希三级漏斗找重复，同时给出重复文件夹与重复安装程序，可自动跳过程序资源图标。",
@@ -143,11 +143,11 @@
         "PyInstaller 打包脚本"
       ],
       "archive_files": [
-        "视频图片去重工具-v2.0.23-20261212（exe + 使用说明 + 升级说明）"
+        "视频图片去重工具-v2.0.25-20261213（exe + 使用说明 + 升级说明）"
       ],
-      "archive_bytes": 9483411,
-      "archive_size": "约 9.0 MB",
-      "archive_label": "约 9.0 MB",
+      "archive_bytes": 9429894,
+      "archive_size": "约 9.4 MB",
+      "archive_label": "约 9.4 MB",
       "launch": "src/dedupe/ 为核心模块，tests/ 为自测，根目录为打包与说明脚本。 源码入口 src/launcher.py 与 src/dedupe/__main__.py；原便携版为双击 exe 后浏览器自动打开操作页。",
       "depends": "需 Python 3 与现代浏览器；exe 与运行时不公开。",
       "notes": "最终版 v2.0.23（2026-12-12）。该版把「程序资源图标」从重复文件清单排除（图片扩展名 + 资源目录片段 + <8 KB 三条同时满足才跳过，图标仍参与文件夹签名），并修掉长路径、坏时间戳、空指纹覆盖、双实例等一批问题。",
@@ -158,7 +158,9 @@
         "增量复用上次扫描指纹，二次扫描只核对变化的文件",
         "文件视图与文件夹视图双向联动，删除后统计与结果集即时同步",
         "路径大小写不一致不误判已移走；超长路径（>260 字符）也能读、能预览、能删",
-        "删除一律移入回收站，可还原；重复双击不会开出两个实例"
+        "删除一律移入回收站，可还原；重复双击不会开出两个实例",
+        "移动硬盘换盘符（J:→K:）后按卷序列号自动迁移历史指纹，不再整卷误判「已移走」",
+        "被规则跳过的文件（小图标/程序资源）正确计入「本次见到」，不再误标 missing"
       ],
       "public_layout": "src/dedupe/ 为核心模块，tests/ 为自测，根目录为打包与说明脚本。 源码入口 src/launcher.py 与 src/dedupe/__main__.py；原便携版为双击 exe 后浏览器自动打开操作页。",
       "public_depends": "需 Python 3 与现代浏览器；exe 与运行时不公开。",
@@ -167,7 +169,7 @@
       "readme_extra": "",
       "added_at": "2026-11-22",
       "status": "archived",
-      "source_files": 68
+      "source_files": 71
     },
     {
       "slug": "media-extract",
@@ -678,6 +680,80 @@
       "added_at": "2026-11-23",
       "status": "archived",
       "source_files": 6
+    },
+    {
+      "slug": "media-scout",
+      "name": "MediaScout 本地媒体筛查台",
+      "category": "工具",
+      "purpose": "本机 CPU 离线对图片与视频做零样本内容识别与归类",
+      "purpose_detail": "本机 CPU 离线对图片与视频做零样本内容识别与归类",
+      "tech": [
+        "Python 3.12",
+        "ONNX Runtime",
+        "Chinese-CLIP"
+      ],
+      "archive_files": [
+        "MediaScout"
+      ],
+      "archive_bytes": 0,
+      "archive_size": "",
+      "archive_label": "",
+      "launch": "MediaScout 本地媒体筛查台",
+      "depends": "需 Python 3 与现代浏览器。",
+      "notes": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "public_features": [
+        "本机 CPU 离线对图片与视频做零样本内容识别与归类"
+      ],
+      "public_layout": "",
+      "public_depends": "需 Python 3 与现代浏览器。",
+      "public_notes": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "sources": [],
+      "readme_extra": "v1.9.3：新增人脸性别识别（女性/男性），人物人脸线 0.75",
+      "added_at": "2026-12-14",
+      "status": "archived",
+      "source_files": 11,
+      "refreshed_at": "2026-12-17"
+    },
+    {
+      "slug": "info-extractor",
+      "name": "重要信息提取器 v2.12（原 媒体归集台 MediaHub）",
+      "category": "媒体",
+      "purpose": "纯本地离线的旧手机/旧电脑历史文件提取与格式化前核查工具：按魔数判型、微信 .dat 三分支解密、压缩包密码本试解、三级去重落盘、分类分卷与等式闭合报告；带本地 Web 面板与 CLI 双入口，全程离线不上传。",
+      "purpose_detail": "纯本地离线的旧手机/旧电脑历史文件提取与格式化前核查工具：按魔数判型、微信 .dat 三分支解密、压缩包密码本试解、三级去重落盘、分类分卷与等式闭合报告；带本地 Web 面板与 CLI 双入口，全程离线不上传。",
+      "tech": [
+        "Python 3",
+        "本地 Web 面板",
+        "ctypes/bcrypt 加密底座",
+        "PyYAML/Numpy/Pillow"
+      ],
+      "archive_files": [
+        "重要信息提取器_便携版_v2.12.zip",
+        "重要信息提取器_源码_v2.12.zip"
+      ],
+      "archive_bytes": 73955276,
+      "archive_size": "便携版 67.5MB + 源码 3.0MB",
+      "archive_label": "便携版 67.5MB + 源码 3.0MB",
+      "launch": "解压便携版 zip → 双击「重要信息提取器.exe」或「启动.cmd」→ 浏览器打开本地面板（带随机 token 的网址）。源码 zip 含 core/ 模块、tests/、docs/ 与 selftest.py，可用 Python 直接跑。",
+      "depends": "便携版自带 ffmpeg / 7z / adb 与运行时，离线可用；源码运行需 Python 3.13 + PyYAML + Pillow + Numpy，压缩包展开依赖 7z。",
+      "notes": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "public_features": [
+        "按文件魔数判型（扩展名仅兜底），避免按后缀误判",
+        "微信 .dat V0/V1/V2 三分支硬分流，V2 无 key 原样归档不暴力猜",
+        "压缩包密码本试解 + 防 Zip Slip / 防炸弹 + 内层递归上限",
+        "三级去重（size→头尾 64K→sha256）+ 硬链/复制/剪切三闸",
+        "分类分卷 + 等式闭合报告，未处理项不为零才允许格式化",
+        "本地 Web 面板 + CLI 双入口，127.0.0.1 + 随机 token，无外网请求"
+      ],
+      "public_layout": "便携版 exe + _internal 运行时 + bin 工具（ffmpeg/7z/adb）+ 配置 + docs。源码 zip：core/ 为核心模块，tests/ 为 QA 套件，docs/ 为 PRD/DESIGN/实测报告，tools/ 为一次性辅助脚本，selftest.py 一键自检。",
+      "public_depends": "便携版自带 ffmpeg / 7z / adb 与运行时，离线可用；源码运行需 Python 3.13 + PyYAML + Pillow + Numpy，压缩包展开依赖 7z。",
+      "public_notes": "v2.9 起提供按画面内容筛查的 JSONL 契约（外部模型，主程序不依赖）；归档快照已对文档/脚本中的本机绝对路径做占位符脱敏，代码逻辑未改。",
+      "sources": [],
+      "readme_extra": "归档附带审查发现：①源码 zip 内使用说明.txt 停在 v2.9，已同步为 v2.12 版；②selftest.py 有 1 条断言仍按 v2.9 口径（txt 应判文档其他），与 v2.12 分类规则（.txt→文档）不同步；③config.yaml 的 archive.extract=false 与代码默认 True 相反，QA 中 test_archive 等 4 个套件因此失败。以上均不修正实现，仅作归档注记。",
+      "added_at": "2026-12-14",
+      "status": "archived",
+      "source_files": 68
     }
   ],
   "repo_full": "18705154196/archived-projects-backup",

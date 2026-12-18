@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MediaScout 使用教程</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--line:#e4e7ec;--text:#1b1f24;--dim:#667085;--brand:#2f6fed;--warn:#b54708;--warnbg:#fffaeb;--ok:#12805c;--okbg:#ecfdf3;--hit:#b42318;--hitbg:#fff1f0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.75 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:40px 26px 80px}
+h1{font-size:26px;margin:0 0 6px;letter-spacing:.5px}
+.lead{color:var(--dim);font-size:14px;margin-bottom:28px}
+h2{font-size:18px;margin:34px 0 12px;padding-left:11px;border-left:4px solid var(--brand);line-height:1.3}
+h3{font-size:15px;margin:20px 0 8px}
+p{margin:8px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:18px 20px;margin:12px 0;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:10px 0}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #f0f2f5;vertical-align:top}
+th{color:var(--dim);font-weight:600;font-size:13px;background:#fbfcfd}
+tr:last-child td{border-bottom:none}
+code{background:#f2f4f7;padding:1px 6px;border-radius:5px;font:13px/1.5 ui-monospace,Consolas,monospace;color:#344054}
+.tip,.warn,.ok{border-radius:10px;padding:12px 15px;margin:12px 0;font-size:14px}
+.tip{background:#eff6ff;border:1px solid #b9d0ff;color:#1e3a8a}
+.warn{background:var(--warnbg);border:1px solid #fedf89;color:#93370d}
+.ok{background:var(--okbg);border:1px solid #abefc6;color:#05603a}
+.hit{color:var(--hit);font-weight:600}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps>li{counter-increment:s;position:relative;padding-left:40px;margin:14px 0}
+.steps>li:before{content:counter(s);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:var(--brand);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.muted{color:var(--dim);font-size:13.5px}
+hr{border:none;border-top:1px dashed var(--line);margin:26px 0}
+ul,ol{padding-left:22px;margin:8px 0}
+li{margin:5px 0}
+a{color:var(--brand)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>MediaScout 本地媒体筛查台 · 使用教程</h1>
+<div class="lead">用中文 CLIP 模型在本机给图片和视频做“内容识别 + 归类”，全程不联网、不上传。</div>
+
+<div class="card">
+  <b>一句话上手：</b>双击桌面 <code>MediaScout</code> 图标 → 浏览器自动打开界面 → 选素材目录 → 勾选要识别的元素 → 点「开始筛查」 → 看结果、导出。
+  <div class="muted" style="margin-top:8px">关闭那个黑色命令行窗口 = 退出程序。结果会自动存一份，下次打开自动恢复。</div>
+</div>
+
+<div class="card" style="margin-top:14px">
+  <b>v1.4 新增：预设精简成 7 类（2026-12-14）</b>
+  <ul style="margin:8px 0 0;padding-left:20px">
+    <li><b>现在的 7 个识别项</b>：人物（含儿童、男女老少）、证件、屏幕截图与聊天记录、文档、裸露（含泳装）、二维码（含条码）、风景。原来的「儿童」「汽车」「香烟」「美食」等已移除，需要时可以从 git 里的 v1.3 标签找回。</li>
+    <li><b>合并后描述变多，反而更准</b>：「人物」从 4 条扩到 11 条（合影、自拍、老人、全身像…），比原来单列的「人物 + 儿童」更不容易漏。</li>
+    <li><b>修了一个很隐蔽的坑</b>：原来对照锚点里写着"一张过度曝光或光线很暗的照片"，结果一张光线明亮的合影，这句话的相似度比"几个人在一起的合影"还高，分数被硬生生压到 0.50，永远过不了阈值。改成"一片纯色或空白的画面"这类"没有内容"的说法后，同一张图从 0.50 升到 0.93。</li>
+    <li><b>每类配了专属排除项</b>：证件排掉"一叠钞票"（否则百元钞会被认成银行卡）、裸露排掉"生肉鱼肉、穿衣服的人"（否则食材图和普通人物照会被认成裸露）、二维码排掉"钞票"（钞票的密集纹路很像条码）。</li>
+    <li><b>实测</b>：6 张标注图全部命中，7 张不该命中的图最高 0.696，全部低于阈值。</li>
+    <li><b>关于提速</b>：类数从 18 降到 7，扫描速度几乎不变（973 张 38.8 秒 → 40.5 秒，属正常波动）——因为每张图都要跑一遍视觉模型，跟分几类无关。真正变轻的是数据量：进度回传 410KB → 240KB，作业文件 749KB → 426KB，CSV 235KB → 176KB，文件越多越明显。</li>
+    <li><b>裸露类说明</b>：聊天图库上误报偏高（0.72 阈值下 19%），已把它的下限单独提到 <b>0.86</b>，误报降到 6%。想更严可改 <code>config\rules.json</code> 里该类的 <code>min_score</code>。</li>
+  </ul>
+</div>
+
+<div class="card" style="margin-top:14px">
+  <b>v1.3 新增：扫描快 5 倍（2026-12-14）</b>
+  <ul style="margin:8px 0 0;padding-left:20px">
+    <li><b>找到了慢的根因</b>：原来的模型文件是一个"图片+文字"合并的图，每处理一批图片，程序都不得不把 90 多条描述的文字编码重新算一遍——识别项越加越多，扫描就越慢。</li>
+    <li><b>把图拆成两半</b>：视觉部分单独一个文件，文字部分单独一个文件。文字只在点「开始筛查」时算一次，之后每张图只跑视觉。</li>
+    <li><b>实测</b>：10 张图 1.96 秒 → 0.36 秒；973 张真实图片 38.8 秒跑完（<b>约 25 张/秒</b>）。分数与拆分前完全一致，识别结果没有任何变化。</li>
+    <li><b>拆图文件</b>放在模型目录 <code>onnx\vision_int8.onnx</code>、<code>text_int8.onnx</code>，由 <code>tools\拆模型.py</code> 生成。万一删了，程序会自动退回原来的合并模型，只是慢一点，不影响使用。</li>
+  </ul>
+</div>
+
+<div class="card" style="margin-top:14px">
+  <b>v1.2 新增：识别更准（2026-12-14）</b>
+  <ul style="margin:8px 0 0;padding-left:20px">
+    <li><b>弱项类别描述扩写</b>：宠物、风景、截图、香烟、汽车五类，从 3~4 条泛描述改成 8~10 条具体描述（写清场景、部位、拍法）。"一只猫"这类泛描述是漏检主因——实测这五类的分数提升一倍以上。</li>
+    <li><b>无关描述锚点重写</b>：原来 3 条扩到 10 条，并清掉"软件界面截图""表格"这类会跟截图、文档类抢分的措辞。真命中的分数因此能正常越线。</li>
+    <li><b>类专属负锚 <code>neg_prompts</code></b>：每类可以单独配"易混描述"，只压自己这一类。已给「裸露与泳装」配了"穿着衣服的人、生肉鱼肉、水果蔬菜"等，给「二维码」「刀具」也各配了三条。改 <code>config/rules.json</code> 即可，其他类别不受影响。</li>
+    <li><b>实测效果</b>：8 张人工标注的图，v1.0 只有 5 张能过阈值，现在 8 张全过；100~200 张真实聊天图片上，「裸露」误报从 12.5% 降到 6%，「二维码」1.5% → 0.5%，「刀具」高分尾巴基本消失。</li>
+    <li><b>试过但没用、已放弃</b>：每类取前两条描述均值、等比裁剪、水平翻转、fp32 大模型、把温度调低、默认开切块扫描——要么没提升，要么误报涨得更快。</li>
+  </ul>
+  <div class="muted" style="margin-top:8px">想自查某类阈值合不合适：勾上该类，把全局阈值滑块往下拖到 0.5，看结果里该类的高分图是不是真命中，再决定是否给该类设 <code>min_score</code>。</div>
+</div>
+
+<div class="card" style="margin-top:14px">
+  <b>v1.1 新增（2026-12-14）</b>
+  <ul style="margin:8px 0 0;padding-left:20px">
+    <li><b>断点续扫</b>：扫描过程中每 25 个文件 / 每 4 秒自动存一次断点。程序被关掉、崩溃，或手动点「停止」，下次打开会提示「发现未完成的扫描」，点「继续上次扫描」从断点接着跑，已处理的不重复算。</li>
+    <li><b>改识别项自动重算</b>：每条结果带"类别+提示词指纹"，只重算受影响的文件；没改的部分继续复用。</li>
+    <li><b>失败自动重试</b>：单个文件解码 / 抽帧失败会重试 2 次，仍失败才记进错误列表，不会中断整批。</li>
+    <li><b>视频可直接播放</b>：详情里内嵌播放器，点命中时间点就跳过去；TS / RMVB 等浏览器不支持的格式会提示改用默认程序。</li>
+    <li><b>详情大图</b>：弹窗按 1400px 载入，不再是小缩略图放大。</li>
+    <li><b>分组统计</b>：一键按素材目录的下一级文件夹统计文件数、命中数、主要类别、体积。</li>
+    <li><b>导出保留目录结构</b>：勾上后按「类别/原目录」复制，同名文件自动加后缀不覆盖；CSV 增加「分组」「相对路径」两列。</li>
+  </ul>
+</div>
+
+<h2>1. 你手上这套东西是什么</h2>
+<table>
+  <tr><th style="width:130px">项目</th><th>说明</th></tr>
+  <tr><td>模型</td><td><b>Chinese-CLIP ViT-B/16</b>（中文零样本视觉模型），INT8 量化版，182MB；另可选高精度 <b>ViT-L/14</b>（392MB），在界面上切</td></tr>
+  <tr><td>模型位置</td><td><code>C:\本地模型区\models\chinese-clip-vit-base-patch16</code><br><code>C:\本地模型区\models\chinese-clip-vit-large-patch14</code></td></tr>
+  <tr><td>程序位置</td><td><code>C:\本地模型区\MediaScout</code></td></tr>
+  <tr><td>推理方式</td><td>ONNX Runtime，纯 CPU，8 线程，内存约 1.2GB</td></tr>
+  <tr><td>联网</td><td><b>不需要网络</b>。除了首次下载模型（已完成），运行时零联网</td></tr>
+  <tr><td>素材去向</td><td>只在本机读取，不复制上传；导出时才写到你指定的输出目录</td></tr>
+</table>
+
+<div class="tip">
+<b>为什么选它而不是“视觉大模型”？</b>你的机器是 R7 9700X + 16G 内存，<b>没有独立显卡</b>。3B 级视觉大模型在纯 CPU 上一张图要几十秒，还容易一本正经地胡说。中文 CLIP 属于“判别式”模型——不生成文字，只算「这张图有多像『吸烟』这个描述」，做筛查分类反而更快更稳。
+<div class="muted" style="margin-top:6px">代价：它给的是“相似度分数”而不是详细描述，也不能告诉你东西在图里的哪个位置。</div>
+</div>
+
+<h2>2. 第一次启动</h2>
+<ol class="steps">
+  <li>双击桌面 <b>MediaScout</b> 图标。会弹出一个黑色命令行窗口（这是本机服务，别关掉），随后浏览器自动打开界面。</li>
+  <li>如果浏览器没自动开，手动访问 <code>http://127.0.0.1:8765</code>。</li>
+  <li>首屏右上角显示 <code>quantized</code>、线程 8，说明模型已加载就绪。</li>
+</ol>
+<div class="ok">不需要安装、不需要联网、不需要管理员权限，也不会在系统里装任何服务。</div>
+
+<h2>3. 界面怎么用</h2>
+<table>
+  <tr><th style="width:150px">控件</th><th>怎么填</th></tr>
+  <tr><td>素材目录</td><td>点「浏览…」选文件夹（会递归包含所有子文件夹）。也可以直接粘贴路径。</td></tr>
+  <tr><td>扫描范围</td><td>图片 / 视频 / 两者。视频支持 mp4、mkv、avi、mov、wmv、flv、ts、rmvb 等。</td></tr>
+  <tr><td>最多处理</td><td>填 0 表示全部。想先试水就填 50，几十秒出结果。</td></tr>
+  <tr><td>视频抽帧</td><td><b>自动（按时长）</b>是推荐值：平均每 15 秒抽 1 帧，最少 6 帧、最多 48 帧。也可固定 8/16/30 帧。<b>帧越多越不容易漏短画面，也越慢。</b></td></tr>
+  <tr><td>识别精度</td><td><b>标准</b>＝整图判别，最快。<b>精细</b>＝额外看中心区域。<b>极致</b>＝再切成四宫格分别看。<br><span class="muted">画面里的目标只占一小块（例如封面角落的小图标、远景里的一个人）时，用精细/极致能明显提高命中率，代价是慢 2~5 倍。</span></td></tr>
+  <tr><td>识别模型</td><td><b>快速（ViT-B/16）</b>＝20ms/张，约 48 张/秒，日常首选。<b>精确（ViT-L/14）</b>＝63ms/张，约 16 张/秒。<br><span class="muted">同一批 300 张真图实测：精确模型命中 130 个、快速 61 个（2.1 倍）。小模型漏掉的是"碎屏手机上的快递面单""课程表""说明书页面"这种整屏文字图，它给 0.3~0.6 分，不是卡在阈值边上。<br>所以：素材量大、先粗过一遍 → 选快速；要一次捞干净、或者这批要交出去 → 选精确。切模型不用重启，但已经扫过的结果不会自动重算，需要重扫一遍。<br>没装大模型的话这一项会自动隐藏。</span></td></tr>
+  <tr><td>要识别的元素</td><td>点一下选中（蓝色），可多选。鼠标悬停能看到该类的专属阈值。</td></tr>
+  <tr><td>增量</td><td>勾上后，<b>上次已扫过、且文件没改动的会被跳过</b>，结果直接沿用。素材库越用越大时，第二次扫描几乎瞬间完成。</td></tr>
+  <tr><td>自定义识别项</td><td>展开后每行写一条：<code>名称 = 描述1 | 描述2 | 描述3</code>。这是最强功能，见第 5 节。</td></tr>
+  <tr><td>判定阈值</td><td>0.30~0.95。默认 0.72。<b>拖动即时重新筛选，不用重扫。</b></td></tr>
+</table>
+
+<h3>结果区</h3>
+<ul>
+  <li>卡片左上角红标「<span class="hit">命中</span>」= 超过阈值；右上角蓝标「视频」= 视频文件，右下角数字是最早命中的时间点（秒）。</li>
+  <li>视频卡片现在有<b>真实封面</b>（自动抓取片头一帧，首次稍慢、之后有缓存）。</li>
+  <li>点卡片弹出详情：所有类别分数表、命中时间点列表，以及「用默认程序打开 / 打开所在文件夹 / 复制路径」。</li>
+  <li><b>每个命中项下面会写「因为「……」」</b>——它告诉你这个分是被哪一句描述打出来的。判错了就顺着这句话改描述，判对了但分不够就把阈值往下调一点，不用瞎猜。</li>
+  <li>结果超过 200 条时点底部「加载更多」，不会悄悄截断。</li>
+  <li>上方按钮：<b>导出 CSV 明细</b>（含每类分数、修改时间、按当前阈值判定的命中）、<b>按类别导出命中文件</b>（按类别建子文件夹复制，这就是“归类”，原件不动）、<b>打开输出目录</b>。</li>
+</ul>
+
+<div class="tip">
+<b>关掉页面结果会丢吗？</b>不会。每次扫描完成都会把结果存到 <code>out\last_scan.json</code>，重新打开界面会自动恢复并提示，点「清空」才丢弃。
+</div>
+
+<h2>4. 阈值：决定“准不准”的唯一开关</h2>
+<div class="card">
+<p>分数是 0~1 的“像不像”。<b>阈值越低，召回越高、误报越多</b>；越高越保守。</p>
+<table>
+  <tr><th>目标</th><th>建议阈值</th></tr>
+  <tr><td>先把可疑的全捞出来，宁可多人工看（粗筛）</td><td>0.58 ~ 0.65</td></tr>
+  <tr><td>日常使用（默认）</td><td><b>0.72</b></td></tr>
+  <tr><td>只要把握大的，用于自动归类/归档</td><td>0.85 ~ 0.90</td></tr>
+</table>
+<p class="muted">实测（本机 12 个真实视频，自动抽帧 48 帧/个）：明确命中的「裸露与泳装」集中在 0.76~0.92；同时段的「血迹」「刀具」「儿童」全部落在各自阈值以下，零误报。</p>
+</div>
+
+<h3>为什么有些类别有“专属阈值”</h3>
+<p>「血迹」「刀具」「儿童」这类描述覆盖面广，很容易被肤色、厨房、玩具误触发。所以程序给它们设了更高的门槛，并且<b>取「全局阈值」和「专属阈值」里更高的那个</b>——你把总阈值调到 0.5，它们仍然按 0.82 以上判，不会被轻易拉低。</p>
+<table>
+  <tr><th>类别</th><th>专属阈值</th><th>原因</th></tr>
+  <tr><td>儿童与未成年人</td><td>0.90</td><td>误报代价最高，宁漏勿错（务必人工复核）</td></tr>
+  <tr><td>血迹与伤口</td><td>0.84</td><td>肤色/红色物体极易误触发</td></tr>
+  <tr><td>刀具与武器 / 商品与包装 / 医疗与药品</td><td>0.82</td><td>通用形状多，易泛化</td></tr>
+  <tr><td>证件与卡片 / 屏幕截图 / 文档与表格</td><td>0.78 ~ 0.80</td><td>与普通图片边界模糊</td></tr>
+</table>
+<div class="muted">想改：编辑 <code>config\rules.json</code> 里对应项的 <code>min_score</code>，重启程序生效。设成 0 或不写则只用全局阈值。</div>
+
+<div class="warn">
+<b>敏感类别必须人工复核。</b>本地小模型只适合做<b>初筛</b>。程序已用高阈值压低误报，但命中的结果请你逐条确认，不要当成结论直接使用。
+</div>
+
+<h2>5. 自定义识别项（最实用）</h2>
+<p>预设只是常见场景。<b>你真正想找的东西，自己新建一个就行</b>，不需要重新训练，也不需要联网。</p>
+
+<h3>5.1 新建（推荐，会保存）</h3>
+<p>点识别项右边的「＋ 新建识别项」，填四格：</p>
+<ul>
+  <li><b>元素名称</b>：比如「婚纱照」，最多 20 字。</li>
+  <li><b>描述</b>：每行一条，写你在这类画面里<b>真正看到的东西</b>。</li>
+  <li><b>排除描述</b>（可选）：这类容易被什么画面误判，写上去只扣本类的分，不影响其它类。</li>
+  <li><b>该类最低分</b>：填 0 就跟随下方全局阈值滑块。</li>
+</ul>
+<p>写完后点 <b>「试跑看分数」</b>——它会拿上方素材目录的前 8 张图，把新元素和你已勾选的元素一起打分，直接看出这个描述准不准。觉得可以再点「保存」，自建项存在 <code>config/custom.json</code>，下次打开程序还在。</p>
+<div class="tip">
+<b>看懂试跑表：</b>分数 ≥ 该元素阈值（默认跟全局一样）就是命中。样图里明明有这个东西却只有 0.3~0.5，说明描述不够具体，补两条再看；反过来，不该命中的图也有 0.7 以上，就补一条「排除描述」。
+</div>
+
+<h3>5.2 批量粘贴（临时用）</h3>
+<p>要一次贴很多条，展开「批量粘贴」，每行一条 <code>名称 = 描述1 | 描述2</code>。这种方式只对本次扫描生效，不保存。</p>
+<div class="card" style="font:13.5px/1.9 ui-monospace,Consolas,monospace;background:#fbfcfd">
+婚纱照 = 穿白色婚纱的新娘 | 婚礼现场 | 新郎新娘合影<br>
+工地 = 建筑工地 | 施工人员 | 脚手架和安全网<br>
+发票 = 增值税发票 | 纸质发票特写 | 购物小票<br>
+宠物医院 = 宠物诊疗台 | 兽医给动物检查
+</div>
+
+<h3>5.3 删掉用不上的</h3>
+<p>鼠标移到识别项上，右上角出现按钮：自建项可以 <b>✎ 编辑</b> 或 <b>× 删除</b>；内置项点 <b>×</b> 是隐藏，下方「已隐藏的内置项」里可以一键恢复。识别项选定后不会再变，<b>增删识别项不会改写已有结果里其它类的分数</b>。</p>
+
+<div class="tip">
+<b>写描述的三个诀窍：</b>
+<ol style="margin:6px 0 0">
+  <li><b>具体 &gt; 抽象</b>：写「穿白色婚纱的新娘」而不是「婚礼」。</li>
+  <li><b>多条覆盖</b>：同一个元素写 2~4 种不同说法（近景/远景/不同叫法），命中率明显上升。</li>
+  <li><b>避免万能词</b>：「东西」「场景」「人」这种描述会让所有图都得分偏高。</li>
+</ol>
+</div>
+
+<h2>6. 三种典型用法</h2>
+<h3>用法 A：从一堆素材里捞出某类内容</h3>
+<p>选目录 → 勾选目标类别（或自定义）→ 阈值 0.65 → 开始 → 结果区「只看命中」→ 抽查几张确认 → 调阈值 → 「按类别导出命中文件」。</p>
+
+<h3>用法 B：给现有素材库建立分类目录</h3>
+<p>多选几个互补类别（如 人物 / 美食 / 宠物 / 证件 / 截图）→ 阈值 0.80 → 跑完后「按类别导出命中文件」。命中的会被复制到新建的类别文件夹里，原件不动。</p>
+<p class="muted">注意：一个文件可能同时命中多个类别（比如封面既有人的又是截图），会分别复制到各自文件夹，这是设计如此。</p>
+
+<h3>用法 C：长视频 / 大素材库增量筛查</h3>
+<p>扫描范围「仅视频」，抽帧用「自动」。第一次跑完勾上「增量」再跑一次，未改动的文件会被跳过（几秒完成），只处理新增或改过的。<br>
+结果卡片右下角是最早命中时间点，点开详情能看到命中时间点列表与「命中帧数/总帧数」——用播放器跳到该时间点复核即可。</p>
+
+<div class="tip">
+<b>视频的一条防误报规则：</b>多帧视频至少要<b>连续/累计 2 帧以上</b>超过阈值才算命中。只闪一下的单帧不算，避免一闪而过的画面造成误报。所以「命中帧数」是 1 的视频不会被打红标。
+</div>
+
+<h2>7. 性能参考（本机实测）</h2>
+<table>
+  <tr><th>任务</th><th>速度</th><th>说明</th></tr>
+  <tr><td>图片（标准，快速模型）</td><td>约 48 张/秒</td><td>1 万张约 3.5 分钟</td></tr>
+  <tr><td>图片（标准，精确模型）</td><td>约 16 张/秒</td><td>1 万张约 10 分钟；命中数是快速模型的 2.1 倍</td></tr>
+  <tr><td>图片（精细 / 极致）</td><td>约 10 / 4 张/秒</td><td>多尺度切块，慢 2~5 倍</td></tr>
+  <tr><td>视频（自动，约 48 帧/个）</td><td>约 7 秒/个</td><td>与视频时长关系不大（逐点 seek，不解全片）</td></tr>
+  <tr><td>视频（固定 8 帧）</td><td>约 1.5 秒/个</td><td>只适合粗筛</td></tr>
+  <tr><td>增量复扫</td><td>几乎瞬时</td><td>只处理新增/改动文件</td></tr>
+  <tr><td>内存 / CPU</td><td>约 1.2GB / 8 线程</td><td>扫描时 CPU 占用较高，属正常</td></tr>
+</table>
+
+<h2>8. 常见问题</h2>
+<h3>双击图标没反应 / 窗口一闪而过</h3>
+<p>在 <code>C:\本地模型区\MediaScout</code> 里对 <code>start.bat</code> 右键 → 以管理员身份运行，看报错信息。多数是杀毒软件拦截了 <code>python.exe</code>，把整个 <code>C:\本地模型区</code> 加入信任即可。</p>
+
+<h3>提示端口被占用</h3>
+<p>程序会自动换端口（8765~8804）。如果已经有一个实例在跑，双击图标会直接把已有页面调出来，不会重复启动。</p>
+
+<h3>有文件被跳过、没出现在结果里</h3>
+<p>0 字节的占位文件、下载未完成的文件会被自动跳过（顶部状态里会写「跳过 N 个空/损坏文件」）。另外勾了「增量」时，未改动的文件不会重扫，但上次的结果仍在列表里。</p>
+
+<h3>明明有目标却没识别出来</h3>
+<p>按顺序排查：<b>①</b> 阈值是不是太高（先调到 0.6 试试）；<b>②</b> 换成「精细」或「极致」精度（目标太小时整图缩放到 224 像素会被稀释掉）；<b>③</b> 把描述写得更具体、多加两种说法；<b>④</b> 视频抽帧改成固定 30 帧，减少漏帧。</p>
+
+<h3>误报太多</h3>
+<p>反向操作：把阈值往上调 0.05~0.1；给该自定义项也设专属阈值；或者把过于宽泛的描述删掉。注意「血迹」「刀具」「儿童」这三类天生容易误报，务必人工复核。</p>
+
+<h3>想换更好的模型 / 更准</h3>
+<p>先看界面上有没有「识别模型」这一项：有就直接切「精确（ViT-L/14）」，实测命中数是快速模型的 2.1 倍，代价是慢 3 倍（63ms/张）。<br>想接别的 CLIP 系模型，把它的 ONNX（<code>vision_int8.onnx</code> + <code>text_int8.onnx</code>）放到 <code>C:\本地模型区\models\</code> 下新文件夹，然后在 <code>app\server.py</code> 的 <code>MODEL_PRESETS</code> 里加一行。<b>注意：换模型后原来的判定阈值不再准确</b>（实测大模型会把浏览器目录截图判成二维码），要用「试跑看分数」重新核一遍。</p>
+
+<h3>下载模型怎么才能快</h3>
+<p>用 <code>C:\本地模型区\_下载\msdl.py</code>，一条命令：<code>python msdl.py 仓库ID 文件路径 --out 目录</code>。它优先走魔搭（ModelScope），拿不到再走 hf-mirror，全程 aria2 多连接。本机实测 36~205 MB/s，1.6GB 的权重半分钟到一分钟。<b>别用境外源</b>（pytorch.org 之类），那才是真正慢的地方；也尽量别反复打 hf-mirror，会返回 429 限流。</p>
+
+<h3>能识别“东西在画面哪个位置”吗</h3>
+<p>不能。当前是整图判别（有没有），不做定位框。「极致」精度是把画面切块分别判断，只提高命中率，<b>不会输出坐标</b>。需要画框得另配 YOLO 检测模型。</p>
+
+<h2>9. 文件都在哪</h2>
+<table>
+  <tr><th style="width:210px">路径</th><th>内容</th></tr>
+  <tr><td><code>C:\本地模型区\models\</code></td><td>模型权重（<code>model_quantized.onnx</code> 默认用，<code>model_fp32.onnx</code> 备用高精度）</td></tr>
+  <tr><td><code>...\MediaScout\app\</code></td><td><code>core.py</code> 引擎、<code>server.py</code> 服务、<code>ui.html</code> 界面</td></tr>
+  <tr><td><code>...\config\rules.json</code></td><td>预设识别项与各类阈值（改完重启生效）</td></tr>
+  <tr><td><code>...\out\</code></td><td>CSV 明细、按类别导出的文件夹、<code>last_scan.json</code>（上次结果）</td></tr>
+  <tr><td><code>...\out\thumbs\</code></td><td>缩略图缓存，可随时删除（会自动重建）</td></tr>
+  <tr><td><code>...\out\jobs\</code></td><td>每个素材目录一份断点文件（按目录路径生成），删掉它等于让该目录"从头扫"</td></tr>
+  <tr><td><code>...\out\logs\</code></td><td>每次扫描的摘要日志 <code>scan_日期.log</code>，排障用，可随时删</td></tr>
+  <tr><td><code>...\runtime\py312\</code></td><td>独立 Python 运行时，不动系统环境</td></tr>
+  <tr><td><code>...\start.bat</code></td><td>桌面快捷方式指向的启动脚本</td></tr>
+</table>
+
+<hr>
+<p class="muted">
+本程序所有识别均在本机 CPU 完成，不发送任何素材、路径或识别结果到网络。<br>
+如遇报错，把黑色窗口里的文字截图留档即可定位。
+</p>
+
+</div>
+</body>
+</html>

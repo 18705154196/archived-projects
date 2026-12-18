@@ -1,0 +1,17 @@
+# 运行环境与产物，不入库
+runtime/
+out/
+__pycache__/
+*.pyc
+*.pyo
+*.log
+thumbs/
+
+# 系统/编辑器杂项
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+# 用户自建的识别项，属于本机配置，不入库
+config/custom.json

@@ -50,6 +50,7 @@
   "exclude_dir_names": [
     "inbox",
     "output",
+    "out",
     "nt_data",
     "passwords",
     "node_modules",

@@ -1,0 +1,137 @@
+# -*- coding: utf-8 -*-
+# MediaHub 媒体归集台 —— 运行配置（代码只读，用户可改；改完重启生效）
+#
+# 说明：
+#   * 所有相对路径都相对**项目根目录**（本文件所在目录）；解析顺序「相对路径 → 回退绝对路径」。
+#   * 单卷以**文件数上限**为主（limits.*），单卷体积上限 limits.volume_size_gb 默认 0 = 关闭。
+#   * 凭证收集默认关闭（creds.enabled: false），必须显式打开。
+
+app:
+  out_dir: out              # 归档输出根目录
+  work_dir: work            # 临时工作区（work/temp/<任务id>/...）
+  data_dir: data            # 任务库 data/taskhub.db
+  logs_dir: logs            # 日志目录（按天滚动，单文件 5MB）
+  max_depth: 3              # 压缩包内层最大层级（外层=0）
+  workers: 4                # 并发线程数（普通文件并行复制/哈希；压缩包、.dat、ADB 仍串行）
+  copy_chunk_kb: 1024       # 复制/哈希的分块大小
+  idle_exit_min: 5          # 关掉浏览器界面后，若没有任务在跑，几分钟没活动就自动退出进程（0 = 常驻不退）
+  fast_sniff: true          # 扫描时已知扩展名（jpg/mp4/pdf…）直接定类型、不打开文件；.dat/.ts/.txt 等仍读内容
+  scan_workers: 4           # 扫描并行度（v2.9）：嗅探/读文件头是多线程跑的，8 核建议 4~6
+  prescan_count: true       # 开跑前先清点一遍目录（只枚举不读内容），用来算扫描百分比
+  space_margin: 1.10        # 执行前预留系数：待写体积×1.1 ＞ 剩余空间就拒绝开跑（1.0 = 不留余量）
+  retry: { count: 3, delay_ms: 300 }   # IO/拉取失败重试（指数退避）
+
+limits:                     # 每卷**文件数**上限
+  video: 300
+  image: 1000
+  idcard: 1000
+  audio: 1000
+  torrent: 1000
+  apk: 1000
+  cred: 1000
+  chat: 300                 # 聊天记录/（消息库原件、导出的聊天记录、索引）
+  chat_thumb: 5000          # 聊天缩略图/（缩略图/表情/头像，数量大所以单卷给大点）
+  enc_pending: 1000         # 加密待解/（微信 V2 缺 key，等人工给 key）
+  archive: 1000
+  enc_archive: 1000         # 加密压缩包/（密码本失败）
+  document: 1000            # 文档/（电子书/办公/表格/演示稿）
+  doc: 1000                 # 文档其他/（零散文本/配置/日志/数据库）
+  failed: 1000000           # _failed/ 保持源相对路径，不分卷
+  volume_size_gb: 0         # Q5：0 = 关闭单卷体积上限
+
+select:
+  # 选择性归档：这两项决定“到底能腾出多少空间”。
+  # 默认空 = 全量搬一份（安全但不省空间）；把不想要的类别写进来，就只登记不复制。
+  skip_categories: ['聊天缩略图']   # 例：['聊天缩略图', '加密待解', '聊天记录']
+  min_size_kb: 8            # 小于此大小不复制（建议 8~32，滤掉几万个几 KB 的碎片）
+  # 上面这条体积门槛对「小文本」无效：自己记链接/备忘的 txt、网址快捷方式、字幕
+  # 常常只有几十字节，按体积切会把它们全丢掉。要收紧就删掉对应扩展名。
+  keep_small_ext: ['.txt', '.url', '.lnk', '.srt', '.ass', '.vtt', '.md', '.ini', '.nfo', '.webloc',
+                 '.json', '.yaml', '.yml', '.csv', '.xml', '.py', '.spec', '.bat', '.cmd', '.ps1',
+                 '.m3u8', '.sql', '.reg', '.conf', '.toml', '.log', '.svg']
+
+archive:
+  extract: false            # 是否展开压缩包内层（false = 只收原件）
+  password_book: passwords  # 密码本文件或目录（相对项目根，可不存在）
+  max_entries: 5000         # 单包条目数上限，超出标 bomb
+  max_total_bytes: 21474836480   # 20GB：单包总解压体积硬上限
+  max_file_bytes: 4294967296     # 4GB：单条目体积上限
+  max_ratio: 200            # 压缩比上限 200:1
+  min_total_floor: 2147483648    # 体积阈值下限：max(包大小×ratio, 2GB)
+  list_args: ['l', '-slt', '-sccUTF-8']   # 7z 列表参数（-sccUTF-8 不能漏，否则中文名乱码）
+  exe: 'bin\7z\7z.exe'      # 项目内自带 7z 25.01
+  exe_fallback: ''          # 找不到相对路径时的绝对路径回退（留空 = 不启用）
+
+video:
+  tsfix_auto: true          # 跑完自动整理 .ts：HLS 分片合并成 mp4、AES-128 加密分片解密、伪图片改名
+  ffmpeg_exe: 'bin\ffmpeg.exe'
+
+wechat:
+  xor_auto: true            # 单字节 XOR 自动反推（V0 老版 .dat）
+  aes_key_hex: ''           # 微信 4.x key：32 位 hex（16 字节）。留空 = 不解，标 E_NO_KEY 落 加密待解/
+  aes_key_file: ''          # 或给一个 key 文件（内容为 hex 串）
+  header_bytes: 15          # V2 头长度：6 + 4 + 4 + 1
+
+creds:
+  enabled: false            # ★ 默认关闭，必须显式打开
+  allow_v20: false          # Q2：v20 App-Bound 不解密，永远标 E_CRED_V20
+  copy_only: true           # 只解析副本，绝不打开原库
+
+chat:
+  enabled: true             # 识别 QQ/微信 应用数据树（tencent/MobileQQ、tencent/MicroMsg、WeChat Files…）
+  split_thumb: true         # 缩略图/表情/头像 单列到「聊天缩略图」，不跟重要照片混
+  # ---- 下面是「消息库解密」用的，不填就只归档、标 E_DB_KEY（不会报错）----
+  # 注意：手机消息库（EnMicroMsg.db / <QQ号>.db）是 SQLCipher 加密，
+  #       密钥 = md5(IMEI + uin) 的前 7 位，**不是 QQ/微信 登录密码**。
+  imei: ''                  # 旧手机 IMEI（*#06# 可查；换过主板/刷过机就对不上了）
+  uin: ''                   # 账号 UIN / QQ 号（微信 UIN 一般在 data/data 的 shared_prefs 里）
+  db_key: ''                # 也可以直接填那 7 位派生串
+  sqlcipher_exe: 'bin\sqlcipher\sqlcipher.exe'   # 外部解密组件；缺失时只归档并标注
+  export_html: true         # 解密成功后导出 messages.csv / messages.html
+
+idcard:
+  # 证件怎么认：**只认证据，不认长宽比**（旧的 1.25~1.62 比例单独定性会把 4:3 照片
+  # 全判成证件，实测 84 张全错，已删除该逻辑）。
+  #   fast（默认）：只看文件名/路径里的关键词——零误报，但改过名的证件照抓不到
+  #   ocr        ：对每张图片读字（Windows 自带 OCR，离线、中文系统自带语言包），
+  #                命中"公民身份号码/居民身份证/签发机关/驾驶证…"或校验通过的
+  #                18 位身份证号才算证件。单张约 0.06 秒，5.8 万张约 1 小时。
+  mode: ocr
+  keywords: [身份证, 身份证正反面, 证件, idcard, 护照, 驾照, 驾驶证, 行驶证, 户口,
+             社保卡, 医保卡, 银行卡, 营业执照, 学生证, 工牌, 通行证, 居住证,
+             不动产, 房产证, 毕业证, 学位证, 离职证明, 结婚证]
+  ocr_max_side: 1200        # 读字前把图缩到这个最长边（太大反而读不出，也慢）
+  ocr_white_gate: 0.12      # 白面占比低于这个就不 OCR（普通照片挡在门外；设 0 关闭这道闸）
+  ocr_lang: zh-Hans
+  ocr_hook: { enabled: false, cmd: '' }   # 想接自己的 OCR 就填命令，{path} 会被替换
+
+cut:
+  enabled: false            # 剪切模式（FR-26）：默认关闭，开启后仍逐文件校验 size 才删源
+
+adb:
+  exe: 'bin\adb\adb.exe'    # 项目内自带 adb 1.0.41
+  exe_fallback: ''
+  timeout_s: 120            # 单条 adb 命令超时（大文件 pull 用更长超时）
+
+scanner:
+  skip_dirs:                # 系统目录/回收站（大小写不敏感，只按目录名比对）
+    - windows
+    - system32
+    - syswow64
+    - winsxs
+    - $recycle.bin
+    - system volume information
+    - recovery
+    - $windows.~bt
+    - $windows.~ws
+    - perflogs
+    - config.msi
+  skip_names: [desktop.ini, thumbs.db, ehthumbs.db, .ds_store]
+
+# ---------------------------------------------------------------- 内容筛查（v2.9）
+# cli.py content-scan 用：先出清单，确认后再 --action delete|move --apply。
+# 规则文件 content_rules.json 里配 engine（打分引擎，默认本机 MediaScout 中文 CLIP）
+# 与 classes（类别/描述/阈值/动作）。换模型只要 worker 输出同样的 JSONL。
+content_filter:
+  rules: content_rules.json   # 相对项目根
+  python: ""                  # 留空自动找 MediaScout\runtime\py312\python.exe

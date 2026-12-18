@@ -184,6 +184,57 @@ class Library:
         return dict(r) if r else None
 
     @_locked
+    def rebind_drive(self, serial, new_drive):
+        """盘符变了就把该卷历史记录的路径前缀整体迁到新盘符。返回 (迁移数, 合并数)。
+
+        ★ 为什么必须做（v2.0.25 修的真实事故）
+          移动硬盘的盘符由 Windows 枚举顺序决定，插拔、换 USB 口、别的盘上线，
+          都可能让它从 J: 变成 K:。files 表唯一键是 (serial, path)，而 path 是
+          **带盘符的绝对路径** —— 盘符一变，同一块盘上所有历史记录都成了"幽灵"：
+            1) mark_missing 见不到这些路径 → 整卷几十万条被判 missing=1，
+               几小时的扫描成果一夜作废（实测 5 个卷、827,700 条前缀错位）；
+            2) 跨盘比对只认 missing=0 的记录 → 老文件全部"消失"，去重能力归零。
+          以前只能人工写脚本改前缀。这里在扫描前按 serial 自动迁移一次。
+
+        ★ 为什么不干脆把 path 改成"相对路径 + serial"
+          那要改库结构、执行器、预览接口、UI 全链路，且历史库无法平滑迁移。
+          前缀迁移是等价效果的最小改动：serial 已经是卷身份，路径只是它的投影。
+
+        迁移前先把"新前缀下已存在同一路径"的旧记录删掉（同 serial 同路径只留一条，
+        新扫出来的那条指纹更新，留它）。
+        """
+        info = self.volume_info(serial) or {}
+        if str(serial).startswith("drive:"):
+            # 卷序列号取不到时 walk 退化成 "drive:J:" 伪 serial。此时盘符就是身份，
+            # 盘符一变会被当成一块全新的盘 —— 只能提示用户固定盘符，同时尽力迁移前缀。
+            old = str(serial)[6:7].upper()
+        else:
+            old = (info.get("drive") or "").strip().upper().rstrip(":")
+        new = (new_drive or "").strip().upper().rstrip(":")
+        if len(old) != 1 or len(new) != 1 or old == new:
+            return 0, 0
+
+        moved = dropped = 0
+        long = "\\\\?\\"
+        for pref_old, pref_new in ((old + ":\\", new + ":\\"),
+                                   (long + old + ":\\", long + new + ":\\")):
+            n = len(pref_old)
+            cur = self.con.execute(
+                "DELETE FROM files WHERE serial=? AND substr(path,1,?)=? AND EXISTS ("
+                "  SELECT 1 FROM files g WHERE g.serial=files.serial"
+                "    AND g.path = ? || substr(files.path, ?))",
+                (serial, n, pref_old, pref_new, n + 1))
+            dropped += max(0, cur.rowcount or 0)
+            cur = self.con.execute(
+                "UPDATE files SET path = ? || substr(path, ?)"
+                " WHERE serial=? AND substr(path,1,?)=?",
+                (pref_new, n + 1, serial, n, pref_old))
+            moved += max(0, cur.rowcount or 0)
+        if moved or dropped:
+            self.con.commit()
+        return moved, dropped
+
+    @_locked
     def all_volumes(self):
         rows = self.con.execute(
             "SELECT * FROM volumes ORDER BY last_scan DESC").fetchall()

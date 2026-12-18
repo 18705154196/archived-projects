@@ -226,9 +226,28 @@ class Scanner(object):
 
     def reset(self):
         self._stop.clear()
+        self._seen_skip = {}
         with self.lock:
             self.progress = {"phase": "idle", "current": "", "done": 0,
                              "total": 0, "message": ""}
+
+    def _mark_seen_skip(self, serial, path):
+        """记录「本次遍历到了、但按规则不参与去重」的路径（v2.0.24）。
+
+        ★ 这些文件必须算进 mark_missing 的 present 集合：
+          mark_missing 的语义是「库里该卷有、本次遍历却没见到 ⇒ 文件真被删了」，
+          而被 min_size / 程序资源图标规则跳过的是**见到了但不收**。
+          不区分这两者，一次全盘扫描就会把几十万个仍然存在的文件标成 missing，
+          它们从此不再作为历史副本参与跨盘匹配。
+          实测 2026-12-13 全盘 31.7TB：J: 卷 727228 条里 401463 条被误标（55%），
+          抽样中「存在=True 但 missing=1」的记录全部是 \\game\\ \\gui\\ 下的小图标。
+        """
+        if not serial:
+            return
+        s = getattr(self, "_seen_skip", None)
+        if s is None:
+            s = self._seen_skip = {}
+        s.setdefault(serial, set()).add(display_path(path))
 
     def _set_progress(self, **kw):
         with self.lock:
@@ -296,6 +315,8 @@ class Scanner(object):
                                 except OSError:
                                     continue
                                 if st.st_size < min_size:
+                                    # ★ v2.0.24：跳过 ≠ 不存在，要记进 present
+                                    self._mark_seen_skip(serial, e.path)
                                     continue
                                 # ★ v2.0.23：程序资源目录里的小图标不参与去重。
                                 #   截图里那批 icon_third / img\new / gui\phone\bar
@@ -308,6 +329,8 @@ class Scanner(object):
                                         self._app_skipped += 1
                                         self._app_skipped_samples[hit] = \
                                             self._app_skipped_samples.get(hit, 0) + 1
+                                        # ★ v2.0.24：跳过 ≠ 不存在，要记进 present
+                                        self._mark_seen_skip(serial, e.path)
                                         continue
                                 out.append(FileRec(
                                     path=display_path(e.path), name=e.name,
@@ -372,6 +395,19 @@ class Scanner(object):
                 self.log("⚠ %s 在遍历过程中断开（盘掉了），本轮该盘结果不完整，"
                          "请插稳后单独重扫该盘" % root)
                 self._set_progress(message="%s 遍历中断开，结果可能不完整" % root)
+            # ★ v2.0.25：盘符可能变了（移动盘插拔/换口 → J: 变 K:）。历史记录
+            #   的前缀还停在旧盘符上，不迁就会在下面 mark_missing 时全判"已移走"。
+            #   必须在 touch_volume 之前迁，否则 volumes.drive 先被改成新盘符，
+            #   就再也查不到旧盘符了。
+            try:
+                moved, merged = self.lib.rebind_drive(serial, drive_of(root))
+            except Exception as e:              # 兜底：迁移失败也要能继续扫
+                self.log("⚠ 盘符迁移失败（%s）：%s" % (root, e))
+                moved = merged = 0
+            if moved or merged:
+                self.log("↺ %s 盘符已变化：历史记录前缀迁移 %d 条%s"
+                         % (drive_of(root), moved,
+                            "，合并同路径重复 %d 条" % merged if merged else ""))
             self.lib.touch_volume(serial or root, label or "", fstype or "",
                                    drive_of(root))
             for r in recs:
@@ -719,7 +755,14 @@ class Scanner(object):
                 rows.append((serial, r.path, r.name, r.ext, r.size, r.mtime,
                              r.inode, r.nlink, r.sample or None,
                              r.full or None, r.kind))
-            marks.append((serial, set(r.path for r in items), write))
+            # ★ v2.0.24：present 必须是「本次见到的全部媒体文件」——
+            #   包括按规则跳过、不写库的那些（见 _mark_seen_skip）。
+            #   少了这一半，mark_missing 会把仍然存在的文件标成已消失。
+            seen = set(r.path for r in items)
+            skip_seen = (getattr(self, "_seen_skip", None) or {}).get(serial)
+            if skip_seen:
+                seen |= skip_seen
+            marks.append((serial, seen, write))
         if rows:
             self.lib.upsert_many(rows, on_progress=on_progress)
             for _serial, _present, write in marks:
