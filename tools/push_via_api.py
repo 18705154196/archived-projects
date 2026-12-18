@@ -288,6 +288,29 @@ def do_execute(a):
     tree_body = {'tree': [{'path': f['path'], 'mode': f['mode'], 'type': 'blob',
                            'sha': blob_map[f['path']]} for f in files]}
     code, tree = req('/repos/%s/git/trees' % repo_full, 'POST', tree_body, token=token)
+    if code not in (200, 201) and 'not a valid blob' in json.dumps(tree, ensure_ascii=False):
+        # blob 缓存跨仓共用（内容寻址，sha 通用），但对象按仓库隔离。
+        # 若目标仓从未上传过这些 blob（例如私有仓先推、公开仓随后推），
+        # 命中缓存会跳过上传 → 建树引用了目标仓里不存在的对象 → 422 invalid blob。
+        # 兜底：忽略缓存，强制把所有 blob POST 到目标仓（幂等），刷新映射后重试一次。
+        print('  ⚠ 目标仓缺失 blob（缓存跨仓共用），强制重传全部 %d 个…' % len(files))
+        for i, f in enumerate(files, 1):
+            data = git(['cat-file', 'blob', f['sha']], text=False)
+            rc, rr = req('/repos/%s/git/blobs' % repo_full, 'POST',
+                         {'content': base64.b64encode(data).decode(), 'encoding': 'base64'},
+                         token=token)
+            if rc not in (200, 201):
+                print('ERROR: 补传 blob 失败 %s HTTP=%s' % (f['path'], rc))
+                return 2
+            blob_map[f['path']] = rr['sha']
+            cache[f['sha']] = rr['sha']
+            if i % 100 == 0:
+                save_blob_cache(cache, cache_path)
+                print('  补传 %d/%d' % (i, len(files)))
+        save_blob_cache(cache, cache_path)
+        tree_body = {'tree': [{'path': f['path'], 'mode': f['mode'], 'type': 'blob',
+                               'sha': blob_map[f['path']]} for f in files]}
+        code, tree = req('/repos/%s/git/trees' % repo_full, 'POST', tree_body, token=token)
     if code not in (200, 201):
         print('ERROR: 建树失败 HTTP=%s %s' % (code, json.dumps(tree, ensure_ascii=False)[:600]))
         return 2
