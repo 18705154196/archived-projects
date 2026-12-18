@@ -194,7 +194,7 @@ def cmd_add(a):
     entry = {
         'slug': a.slug, 'name': a.name, 'category': a.category,
         'purpose': a.purpose, 'purpose_detail': a.purpose, 'tech': a.tech or [],
-        'archive_files': [os.path.basename(os.path.normpath(src))], 'archive_bytes': 0,
+        'archive_files': [os.path.basename(os.path.normpath(a.source))], 'archive_bytes': 0,
         'archive_size': '', 'archive_label': '',
         'launch': a.name, 'depends': '需 Python 3 与现代浏览器。', 'notes': WARNING_LINE,
         'missing': WARNING_LINE, 'public_features': [a.purpose], 'public_layout': '',

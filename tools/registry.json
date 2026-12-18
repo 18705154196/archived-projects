@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-12",
+  "updated_at": "2026-12-18",
   "owner": "archive-maintainer",
   "repo": "archived-projects-backup",
   "site_url": "archived-project-skills-05522.app.workbuddy.host",
@@ -754,6 +754,47 @@
       "added_at": "2026-12-14",
       "status": "archived",
       "source_files": 68
+    },
+    {
+      "slug": "video-merger",
+      "name": "小视频合并工具 v1.6",
+      "category": "媒体",
+      "purpose": "把大批零散小视频按文件夹分组批量拼接成一个成品，底层调用 ffmpeg；带坏片段体检、抢救与自动兼容老版引擎。",
+      "purpose_detail": "把大批零散小视频按文件夹分组批量拼接成单个成品的离线 Windows 小工具：三种分组方式、参数一致时无损直拼、不一致自动重编码统一，支持坏片段体检、抢救与老版 ffmpeg 兼容。",
+      "tech": [
+        "Python 3",
+        "tkinter",
+        "ffmpeg",
+        "PyInstaller"
+      ],
+      "archive_files": [
+        "小视频合并工具-v1.6-20261218.zip（exe + 使用说明 + 源码 + 回归测试）"
+      ],
+      "archive_bytes": 11827767,
+      "archive_size": "约 11.3 MB",
+      "archive_label": "约 11.3 MB",
+      "launch": "解压 zip 后直接双击「小视频合并工具.exe」（单文件，免安装）。压缩包内：使用说明.txt、源码\\video_merger.py（完整单文件源码）、源码\\tests\\test_vm_v16.py（回归测试）、源码\\icon.ico。",
+      "depends": "exe 自带 Python 运行时，需自备 ffmpeg.exe：程序按顺序查找程序目录、各盘 Tools\\ffmpeg\\bin、系统 PATH，也可在界面点【引擎】手动指定；老版 ffmpeg（如 KMPlayer 自带 2015 版）会自动降级参数。",
+      "notes": "最终版 v1.6（2026-12-18）。相对 v1.5 修掉只读审查确认的 13 项缺陷：编辑调序后 infos 未重排导致实际合并顺序不变、点停止被当失败并触发全量深度体检、停止后体检立刻「全部正常」退出、失败/取消残留半成品占名、体检缓存不分快/深且不随文件变更失效、移除任务行错位、扫描与预检阻塞界面、合并中关窗留孤儿进程、老版引擎参数不兼容、成品短于合计时长仍删源等；另补滚动条、右键菜单、DPI 适配、记住设置、17 项回归测试。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "public_features": [
+        "三种分组方式：按文件夹递归分组 / 每个一级子文件夹 / 整个目录合成一个，也可在片段挑选窗手动选片",
+        "参数一致时无损直拼（几乎瞬间完成），不一致时自动重编码统一；无音轨自动补静音，分辨率/帧率不一致自动黑边填充",
+        "合并前快速体检抓坏片段：可容错抢救（保留能解出的画面、按时间段切掉损坏处）或跳过，失败后自动点名问题片段",
+        "老版 ffmpeg 自动探测降级：缺 -fps_mode / -max_muxing_queue_size 等参数自动去掉，无损拼接、重编码、抢救都能跑",
+        "调序、增删片段后 infos 按新顺序重排，实际合并顺序与界面一致",
+        "成品与抢救统一先写 .part 临时文件再原子改名，失败/取消由 finally 清理，不留半成品、不占成品名",
+        "重复运行安全：自动识别并跳过自己产出的 *_合并.mp4 / *_抢救.mp4 / *.part.mp4，.ts 需通过同步字节校验",
+        "扫描、体检、合并全在后台线程，不冻结界面、可随时停止；支持多文件拖入、右键打开成品、高分屏 DPI 适配、记住上次设置"
+      ],
+      "public_layout": "压缩包顶层为 小视频合并工具.exe（单文件）与 使用说明.txt，源码\\ 下为 video_merger.py、icon.ico、tests\\test_vm_v16.py。图形界面直接运行；命令行用 --cli <目录> --mode folder|flat|all 等参数批处理。",
+      "public_depends": "exe 自带 Python 运行时；需自备 ffmpeg.exe（程序自动查找程序目录 / Tools\\ffmpeg\\bin / PATH，也可在界面指定）。",
+      "public_notes": "归档快照中的源码与说明已把本机绝对工具路径统一替换为中性占位 C:\\Tools，逻辑未改。",
+      "sources": [],
+      "readme_extra": "v1.6 依据只读审查（QA 独立复核 13 项全部 CONFIRMED）修复，回归测试 17 项全过；exe 冒烟通过。",
+      "added_at": "2026-12-18",
+      "status": "archived",
+      "source_files": 4
     }
   ],
   "repo_full": "18705154196/archived-projects-backup",

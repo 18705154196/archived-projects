@@ -2,7 +2,7 @@
 .gitignore,89,生成（本仓库）,否
 CHANGELOG.md,8458,生成（本仓库）,否
 LICENSE,1068,生成（本仓库）,否
-MANIFEST.csv,51970,生成（本仓库）,否
+MANIFEST.csv,52241,生成（本仓库）,否
 PROCESS.md,1952,生成（本仓库）,否
 README.md,1549,生成（本仓库）,否
 SECURITY.md,1392,生成（本仓库）,否
@@ -623,9 +623,9 @@ stable-downloader/使用说明.txt,2352,生成（本仓库）,否
 stable-downloader/启动下载.cmd.txt,1364,生成（本仓库）,否
 tools/README.md,2964,源盘/生成（本仓库）,否
 tools/policy.json,2458,源盘/生成（本仓库）,否
-tools/project_ctl.py,30139,源盘/生成（本仓库）,否
+tools/project_ctl.py,30144,源盘/生成（本仓库）,否
 tools/push_via_api.py,20558,源盘/生成（本仓库）,否
-tools/registry.json,48878,源盘/生成（本仓库）,否
+tools/registry.json,53176,源盘/生成（本仓库）,否
 unpack-tool/README.md,7198,源盘/生成（本仓库）,否
 unpack-tool/_audit_rar_20261113.py,1905,源盘/生成（本仓库）,否
 unpack-tool/_audit_sandbox_20261114.py,8652,源盘/生成（本仓库）,否
@@ -721,6 +721,10 @@ unpack-tool/自检_20261112.py,5245,源盘/生成（本仓库）,否
 unpack-tool/进度服务.py,6065,源盘/生成（本仓库）,否
 unpack-tool/进度面板_20261112.html,13516,源盘/生成（本仓库）,否
 unpack-tool/项目说明_20261112.txt,12764,源盘/生成（本仓库）,否
+video-merger/README.md,531,源盘/生成（本仓库）,否
+video-merger/tests/test_vm_v16.py,17240,源盘/生成（本仓库）,否
+video-merger/video_merger.py,140995,源盘/生成（本仓库）,否
+video-merger/使用说明.txt,18038,源盘/生成（本仓库）,否
 video-organizer/README.md,1569,源盘/生成（本仓库）,否
 video-organizer/README_归档说明.md,3882,源盘/生成（本仓库）,否
 video-organizer/README_源码运行说明.md,8193,源盘/生成（本仓库）,否
