@@ -13,6 +13,7 @@ import argparse
 import html as html_mod
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -84,7 +85,12 @@ def _cfg_with(overrides: Optional[Dict[str, Any]]) -> Dict[str, Any]:
                 pass
     arc = cfg.setdefault("archive", {})
     if "archive_extract" in ov:
-        arc["extract"] = bool(ov["archive_extract"])
+        # 前端给的是 JSON 布尔；但历史任务/手工构造的请求里可能是字符串，
+        # bool("false") 是 True，会把「不展开」错当成「展开」，这里显式兜住。
+        _v = ov["archive_extract"]
+        if isinstance(_v, str):
+            _v = _v.strip().lower() not in ("", "0", "false", "no", "off")
+        arc["extract"] = bool(_v)
     if str(ov.get("password_book", "") or "").strip():
         arc["password_book"] = str(ov["password_book"]).strip()
     wx = cfg.setdefault("wechat", {})
@@ -124,6 +130,115 @@ def _cfg_with(overrides: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 def _tasks(limit: int = 100) -> List[Dict[str, Any]]:
     return RO.store.list_tasks(limit)
+
+
+def _norm_roots(raw) -> List[str]:
+    """把用户/前端给的来源目录规范化 + 去重。
+
+    v2.14 起除了手输，还支持「浏览选择」和「从资源管理器粘贴」。粘贴来的常见形态：
+    ``"K:\\文档\\h\\2024-08" "K:\\文档\\h\\2024-09"``（右击「复制为路径」）、
+    分号/制表符分隔、行尾多一个反斜杠。这里统一收口，避免同一目录写两种样子被当成两个。
+    """
+    out: List[str] = []
+    seen = set()
+    for item in raw or []:
+        s = str(item or "").strip()
+        if not s:
+            continue
+        # 只会被引号/空白包着，路径内部的空格要保留
+        s = s.strip('"\u201c\u201d\u2018\u2019\'').strip()
+        if not s:
+            continue
+        if len(s) > 3:                      # 别把 "C:\" 削成 "C:"
+            s = s.rstrip("\\/") or s
+        key = s.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(s)
+    return out
+
+
+def _split_pasted(text: str) -> List[str]:
+    """把一整段粘贴文本拆成路径。
+
+    资源管理器「复制为路径」有两种形态：多选时**每行一个带引号**的路径，或者
+    一行里并排几个 ``"a" "b"``（Win11 偶发）。所以先按引号对整体抓，引号外的
+    残留再按换行/制表符/分号切，两种写法都不会漏。
+    """
+    s = str(text or "").replace("\r", "\n")
+    items: List[str] = []
+    pairs = re.findall(r'"([^"\n]+)"|\u201c([^\u201d\n]+)\u201d', s)
+    if pairs:
+        for a, b in pairs:
+            p = (a or b or "").strip()
+            if p:
+                items.append(p)
+        rest = re.sub(r'"[^"\n]*"|\u201c[^\u201d\n]*\u201d', " ", s)
+    else:
+        rest = s
+    for line in rest.split("\n"):
+        for tok in re.split(r"[;\uff1b\t]", line):
+            if tok.strip():
+                items.append(tok)
+    return items
+
+
+def _ls_dirs(raw: str, limit: int = 2000) -> Dict[str, Any]:
+    """列目录（只读），给「批量选择文件夹」用。
+
+    ``raw`` 为空 → 返回盘符列表；否则返回该目录下的**子目录**（一层，不递归，
+    免得在几十万个文件的盘上一进目录就卡死）。每项带直接子项数，便于判断是不是空壳。
+    """
+    raw = str(raw or "").strip()
+    if not raw:
+        drives = []
+        for ch in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+            d = f"{ch}:\\"
+            try:
+                if os.path.exists(common.lp(d)):
+                    drives.append({"name": d, "path": d, "n": None})
+            except OSError:
+                continue
+        return {"path": "", "parent": "", "items": drives, "files": 0, "drives": True}
+    try:
+        p = os.path.abspath(common.unlp(raw))
+    except Exception as exc:  # noqa: BLE001 - 用户输入随便写，报错要能看
+        return {"error": f"路径不合法：{exc}", "path": raw, "items": []}
+    if not os.path.isdir(common.lp(p)):
+        return {"error": "不是文件夹或不存在", "path": p, "items": []}
+    dirs: List[Dict[str, Any]] = []
+    files_n = 0
+    try:
+        with os.scandir(common.lp(p)) as it:
+            for e in it:
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        n: Optional[int]
+                        try:
+                            c = 0
+                            with os.scandir(common.lp(e.path)) as it2:
+                                for _ in it2:
+                                    c += 1
+                                    if c >= 5000:      # 上万个文件的目录不必数到底
+                                        break
+                            n = c
+                        except OSError:
+                            n = None
+                        dirs.append({"name": e.name, "path": e.path, "n": n})
+                    else:
+                        files_n += 1
+                except OSError:
+                    continue
+    except OSError as exc:
+        return {"error": f"读不了这个目录：{exc}", "path": p, "items": []}
+    dirs.sort(key=lambda x: str(x["name"]).lower())
+    truncated = len(dirs) > limit
+    parent = os.path.dirname(p.rstrip("\\/"))
+    if parent and os.path.normcase(parent) == os.path.normcase(p):
+        parent = ""
+    return {"path": p, "parent": parent, "items": dirs[:limit],
+            "files": files_n, "truncated": truncated, "total": len(dirs)}
 
 
 def _devices() -> List[Dict[str, Any]]:
@@ -229,7 +344,12 @@ def _scan(req: Dict[str, Any]) -> Dict[str, Any]:
     以前这里是同步扫完才返回，界面在扫描期间拿不到任务号、没法轮询，只能干挂一句
     「扫描中…」；改成立刻返回后，页面每 1.5 秒就能读到「已扫 N 个 / ≈X%」。
     """
-    roots = [str(x).strip() for x in (req.get("roots") or []) if str(x).strip()]
+    # 来源目录：既可能是一行一个的列表，也可能是整段粘贴（v2.14 起前端会先拆一次，
+    # 这里再兜一道，保证直接打 API 也吃"带引号/分号分隔"的写法，并顺手去重）
+    _raw_roots = req.get("roots") or []
+    if isinstance(_raw_roots, str):
+        _raw_roots = _split_pasted(_raw_roots)
+    roots = _norm_roots(_raw_roots)
     for serial in req.get("adb_serials") or []:
         if str(serial).strip():
             roots.append({"kind": "adb", "serial": str(serial).strip(), "root": "/sdcard"})
@@ -323,12 +443,22 @@ pre{background:#f6f8fa;padding:10px;font-size:12px;max-height:180px;overflow:aut
 iframe{width:100%;height:640px;border:1px solid #d0d7de;border-radius:6px;background:#fff}
 </style></head><body><header>重要信息提取器 · 手机文件整理与格式化前检查 <span class="muted">__VER__</span></header><main>
 <section><h2>1. 新建任务</h2>
-<div><label>来源目录（每行一个）</label><br><textarea id="roots" placeholder="<来源目录>&#10;<来源目录2>"></textarea></div>
+<div><label>来源目录（每行一个）</label><br>
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0">
+ <button class="gray" onclick="openPicker()">📁 浏览选择文件夹…</button>
+ <button class="gray" onclick="pasteClean()">整理 / 去重</button>
+ <span class="muted" id="rootsCount"></span>
+</div>
+<textarea id="roots" oninput="updRootsCount()" placeholder="D:\phone-export&#10;E:\老手机备份"></textarea>
+<div class="muted" style="margin-top:4px">提示：几十个文件夹不用一个个敲——点「浏览选择文件夹」进入父目录，勾选要的即可（可跨目录累计）。
+也能在资源管理器里选中多个文件夹 → 右键「复制为路径」→ 直接粘进来，再点「整理 / 去重」。
+<b>如果这些文件夹都在同一个父目录下、而且父目录里没有要排除的，直接填父目录一个就够</b>——程序会递归扫描它的子目录。</div>
+</div>
 <div id="adbBox" class="muted"></div>
 <div><label>输出根 <input id="out" size="42" placeholder="留空用 out/"></label></div>
 <div><label>视频每卷 <input id="video" type="number" value="300" style="width:80px"></label>
 <label>图片每卷 <input id="image" type="number" value="1000" style="width:80px"></label>
-<label><input id="arc" type="checkbox" checked> 展开压缩包</label>
+<label><input id="arc" type="checkbox"__ARCEXT__> 展开压缩包内层</label><span class="muted">（默认关＝只收原件；勾上才展开并试密码本）</span>
 <label>密码本路径 <input id="pwbook" size="18" placeholder="passwords"></label></div>
 <div><label>微信 key（32 位 hex，仅内存）<input id="wxkey" type="password" size="36"></label></div>
 <div style="background:#fff8e6;border:1px solid #f0d38c;border-radius:5px;padding:8px 10px;margin:8px 0">
@@ -367,13 +497,147 @@ iframe{width:100%;height:640px;border:1px solid #d0d7de;border-radius:6px;backgr
 <iframe id="reportFrame" style="display:none"></iframe></section>
 <section><h2>4. 任务历史</h2><table><thead><tr><th>ID</th><th>模式</th><th>状态</th><th>输出根</th><th>操作</th></tr></thead><tbody id="tasks"></tbody></table></section>
 <p class="muted">全程离线：服务只绑 127.0.0.1，页面无任何外链；证件只在本机报告里出现数量与文件名。</p>
+<div id="picker" style="display:none;position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.35);z-index:50">
+ <div style="background:#fff;max-width:880px;margin:5vh auto;border-radius:8px;padding:14px 16px;box-shadow:0 8px 30px rgba(0,0,0,.25)">
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+   <b>批量选择文件夹</b>
+   <button class="gray" onclick="pkGo('')">磁盘</button>
+   <button class="gray" onclick="pkUp()">↑ 上级</button>
+   <span class="muted" id="pkPath"></span>
+  </div>
+  <div class="muted" style="margin-bottom:6px">勾选要的文件夹（可跨目录累计，勾了不会丢）；点名字进入下一层。<span id="pkInfo"></span></div>
+  <input id="pkFilter" placeholder="按名称过滤，如 2025 或 副本" style="width:280px" oninput="pkRender()">
+  <div id="pkList" style="max-height:46vh;overflow:auto;border:1px solid #d0d7de;border-radius:6px;margin:8px 0"></div>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+   <button class="gray" onclick="pkAll()">全选当前视图</button>
+   <button class="gray" onclick="pkNone()">清空勾选</button>
+   <button class="gray" onclick="pkAddCurrent()">＋ 当前目录本身</button>
+   <span class="muted" id="pkSel"></span>
+   <span style="flex:1"></span>
+   <button onclick="pkAdd()">加入来源目录</button>
+   <button class="gray" onclick="closePicker()">关闭</button>
+  </div>
+ </div>
+</div>
 </main><script>
 const TOKEN=new URLSearchParams(location.search).get('t')||'';
 let CUR=Number(new URLSearchParams(location.search).get('task')||0);
+// ---------- v2.14 来源目录：批量选择 / 粘贴整理 ----------
+function parseRoots(){
+  const v=document.getElementById('roots').value||'';
+  const out=[],seen={};
+  function push(s){
+    s=String(s==null?'':s).trim();
+    if(!s)return;
+    s=s.replace(/^["'“”‘’]+|["'“”‘’]+$/g,'').trim();
+    if(!s)return;
+    if(s.length>3)s=s.replace(/[\\\/]+$/,'');
+    const k=s.toLowerCase();
+    if(seen[k])return;
+    seen[k]=1;out.push(s);
+  }
+  const txt=v.replace(/\r/g,'\n');
+  const qre=/["“]([^"”\n]+)["”]/g;
+  let m,any=false;
+  while((m=qre.exec(txt))!==null){any=true;push(m[1]);}
+  const rest=any?txt.replace(/["“][^"”\n]*["”]/g,' '):txt;
+  rest.split('\n').forEach(function(line){
+    line.split(/[\t;；]+/).forEach(function(tok){push(tok);});
+  });
+  return out;
+}
+function updRootsCount(){
+  const n=parseRoots().length;
+  const el=document.getElementById('rootsCount');
+  if(el)el.textContent=n?('已填 '+n+' 个来源目录'):'';
+}
+function pasteClean(){
+  const ta=document.getElementById('roots');
+  const a=parseRoots();
+  ta.value=a.join('\n');
+  updRootsCount();
+  if(a.length)setMsg('已整理为 '+a.length+' 个目录（去引号、去重）');
+  else setMsg('没识别到路径',true);
+}
+let PK={path:'',parent:'',sel:new Set(),items:[],files:0,drives:false};
+function openPicker(){document.getElementById('picker').style.display='block';pkGo(PK.path||'');}
+function closePicker(){document.getElementById('picker').style.display='none';}
+function pkGo(p){
+  api('/api/ls?path='+encodeURIComponent(p||'')).then(function(r){
+    if(r.error){setMsg('列目录失败：'+r.error,true);return;}
+    PK.path=r.path||'';PK.parent=r.parent||'';PK.items=r.items||[];
+    PK.files=r.files||0;PK.drives=!!r.drives;
+    document.getElementById('pkPath').textContent=PK.path||'（磁盘）';
+    document.getElementById('pkInfo').textContent=PK.drives?('　请选一个磁盘'):('　本层另有 '+PK.files+' 个文件'+(r.truncated?('；子文件夹太多，只显示前 '+PK.items.length+' 个'):''));
+    document.getElementById('pkFilter').value='';
+    pkRender();
+  }).catch(function(e){setMsg('列目录失败：'+e.message,true);});
+}
+function pkRender(){
+  const kw=(document.getElementById('pkFilter').value||'').toLowerCase();
+  const box=document.getElementById('pkList');
+  box.innerHTML='';
+  const vis=PK.items.filter(function(x){return !kw||String(x.name).toLowerCase().indexOf(kw)>=0;});
+  if(!vis.length){
+    box.innerHTML='<div class="muted" style="padding:10px">'+(PK.items.length?'没有匹配的文件夹':'这个目录下没有子文件夹')+'</div>';
+    pkCount();return;
+  }
+  vis.forEach(function(x){
+    const row=document.createElement('div');
+    row.style.cssText='padding:4px 8px;border-bottom:1px solid #eee;display:flex;align-items:center;gap:8px';
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=PK.sel.has(x.path);
+    cb.onchange=function(){cb.checked?PK.sel.add(x.path):PK.sel.delete(x.path);pkCount();};
+    const nm=document.createElement('span');nm.textContent=x.name;nm.style.cssText='flex:1;cursor:pointer';
+    nm.onclick=function(){pkGo(x.path);};
+    const cnt=document.createElement('span');cnt.className='muted';
+    cnt.textContent=(x.n===null||x.n===undefined)?'':('· '+x.n+' 项');
+    row.appendChild(cb);row.appendChild(nm);row.appendChild(cnt);
+    if(!PK.drives){
+      const go=document.createElement('button');go.className='gray';go.textContent='进入';
+      go.onclick=function(){pkGo(x.path);};row.appendChild(go);
+    }
+    box.appendChild(row);
+  });
+  pkCount();
+}
+function pkCount(){
+  const el=document.getElementById('pkSel');
+  if(el)el.textContent=PK.sel.size?('已勾选 '+PK.sel.size+' 个'):'未勾选';
+}
+function pkAll(){
+  const kw=(document.getElementById('pkFilter').value||'').toLowerCase();
+  PK.items.forEach(function(x){if(!kw||String(x.name).toLowerCase().indexOf(kw)>=0)PK.sel.add(x.path);});
+  pkRender();
+}
+function pkNone(){PK.sel.clear();pkRender();}
+function pkAddCurrent(){
+  if(!PK.path){setMsg('当前是磁盘列表，先进入某个文件夹',true);return;}
+  PK.sel.add(PK.path);pkCount();setMsg('已把当前目录本身放进待加入列表');
+}
+function pkUp(){
+  if(!PK.path){pkGo('');return;}
+  pkGo(PK.parent);
+}
+function pkAdd(){
+  if(!PK.sel.size){setMsg('还没勾选任何文件夹',true);return;}
+  const ta=document.getElementById('roots');
+  const cur=parseRoots();
+  const have={};cur.forEach(function(s){have[s.toLowerCase()]=1;});
+  let add=0,skip=0;
+  PK.sel.forEach(function(p){
+    if(have[p.toLowerCase()]){skip++;return;}
+    have[p.toLowerCase()]=1;cur.push(p);add++;
+  });
+  ta.value=cur.join('\n');
+  updRootsCount();
+  setMsg('已加入 '+add+' 个文件夹'+(skip?('，'+skip+' 个本来就有'):''));
+  PK.sel.clear();pkRender();
+}
+updRootsCount();
 function api(path,opt){opt=opt||{};opt.headers=Object.assign({'Content-Type':'application/json'},opt.headers||{});const u=path+(path.includes('?')?'&':'?')+'t='+encodeURIComponent(TOKEN);if(opt.body&&typeof opt.body!=='string')opt.body=JSON.stringify(opt.body);return fetch(u,opt).then(r=>{if(!r.ok)return r.text().then(t=>{throw new Error(r.status+' '+t)});return r.headers.get('content-type')?.includes('json')?r.json():r.text();});}
 function setMsg(t,bad){const d=document.getElementById('scanMsg');d.textContent=t;d.className=bad?'bad':'muted';}
 function overrides(){return {video:document.getElementById('video').value,image:document.getElementById('image').value,archive_extract:document.getElementById('arc').checked,password_book:document.getElementById('pwbook').value,wechat_key_hex:document.getElementById('wxkey').value,creds_enabled:document.getElementById('creds').checked,ocr_enabled:document.getElementById('ocr').checked,tsfix_enabled:document.getElementById('tsfix').checked,chat_enabled:document.getElementById('chaten').checked,chat_split_thumb:document.getElementById('chatthumb').checked,chat_imei:document.getElementById('imei').value,chat_uin:document.getElementById('uin').value,chat_db_key:document.getElementById('dbkey').value,workers:document.getElementById('workers').value};}
-function doScan(){setMsg('已开始扫描，进度见下方');api('/api/scan',{method:'POST',body:{roots:document.getElementById('roots').value.split('\n').filter(x=>x.trim()),out:document.getElementById('out').value,overrides:overrides()}}).then(r=>{CUR=r.task_id;setMsg('任务 '+r.task_id+' 正在后台扫描，进度见下方进度条');refresh();}).catch(e=>setMsg('失败：'+e.message,true));}
+function doScan(){const R=parseRoots();if(!R.length){setMsg('请至少填一个来源目录（可用「浏览选择文件夹」批量加）',true);return;}document.getElementById('roots').value=R.join('\n');updRootsCount();setMsg('已开始扫描，进度见下方（共 '+R.length+' 个来源目录）');api('/api/scan',{method:'POST',body:{roots:R,out:document.getElementById('out').value,overrides:overrides()}}).then(r=>{CUR=r.task_id;setMsg('任务 '+r.task_id+' 正在后台扫描，进度见下方进度条');refresh();}).catch(e=>setMsg('失败：'+e.message,true));}
 function doRun(mode){if(!CUR){setMsg('请先预扫描',true);return;}api('/api/run',{method:'POST',body:{task_id:CUR,mode:mode}}).then(()=>{setMsg('已开始执行（'+mode+'）');refresh();}).catch(e=>setMsg('失败：'+e.message,true));}
 function doPause(){if(!CUR)return;api('/api/pause',{method:'POST',body:{task_id:CUR}}).then(()=>setMsg('已请求暂停')).catch(e=>setMsg('失败：'+e.message,true));}
 function doResume(){if(!CUR)return;api('/api/resume',{method:'POST',body:{task_id:CUR}}).then(()=>setMsg('已恢复，可再点「执行」继续跑剩下的')).catch(e=>setMsg('失败：'+e.message,true));}
@@ -391,6 +655,21 @@ function openFix(){if(!CUR){setMsg('请先选一个任务',true);return;}window.
 function delTask(id){if(!confirm('删除任务 '+id+' 的台账记录？\n只删数据库里的清单，磁盘上已提取的文件一个都不动。'))return;api('/api/task/delete',{method:'POST',body:{task_id:id,confirm:'yes'}}).then(()=>{setMsg('任务 '+id+' 的台账已删除（文件没动）');refresh();}).catch(e=>setMsg('删除失败：'+e.message,true));}
 refresh();setInterval(refresh,1500);startRefresh();
 </script></body></html>"""
+
+
+def _page_html() -> str:
+    """首页 HTML：版本号与「展开压缩包」勾选状态都从 config 现读。
+
+    勾选框以前写死 ``checked``，与 config.yaml 的 ``archive.extract: false``
+    正好相反——界面一点「执行」就把配置盖回 true，两处口径分叉。
+    现在界面状态只有一个来源：config.yaml。
+    """
+    try:
+        extract = bool((common.load_config().get("archive") or {}).get("extract", False))
+    except Exception:  # noqa: BLE001
+        extract = False
+    return (PAGE.replace("__VER__", "v" + common.APP_VERSION)
+                .replace("__ARCEXT__", " checked" if extract else ""))
 
 
 FIX_PAGE = r"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -511,6 +790,12 @@ class Handler(BaseHTTPRequestHandler):
     def _deny(self) -> None:
         self._send(403, "403 Forbidden：缺少或错误的 token（请用启动时打印的网址）".encode("utf-8"))
 
+    # -------------------------------------------------- 目录浏览（v2.14）
+    def _ls(self, q: Dict[str, List[str]]) -> None:
+        """``GET /api/ls?path=`` —— 给「批量选择文件夹」用，只读、只列子目录。"""
+        raw = (q.get("path") or [""])[0]
+        return self._json(_ls_dirs(raw))
+
     # -------------------------------------------------- GET
     def do_GET(self) -> None:  # noqa: N802
         if not self._authed():
@@ -518,10 +803,12 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         q = parse_qs(urlparse(self.path).query)
         if path in ("/", "/index.html"):
-            return self._send(200, PAGE.replace("__VER__", "v" + common.APP_VERSION).encode("utf-8"),
+            return self._send(200, _page_html().encode("utf-8"),
                               "text/html; charset=utf-8")
         if path == "/api/state":
             return self._state(q)
+        if path == "/api/ls":
+            return self._ls(q)
         if path == "/api/report":
             return self._report(q)
         if path == "/fix":

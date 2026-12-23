@@ -40,6 +40,10 @@ def _default_gender():
     return os.path.join(_root(), "genderage", "genderage.onnx")
 
 
+def _default_nsfw():
+    return os.path.join(_root(), "nudenet", "320n.onnx")
+
+
 def _to_bgr(img):
     """统一三种输入：图片路径 / PIL.Image（RGB，core.load_image 的产物）/ BGR ndarray。
     实测踩过的坑：只吃 ndarray 时，服务里传 PIL 会静默失败，分数保持 CLIP 原值。"""
@@ -100,6 +104,42 @@ class PersonDetector:
             if int(round(float(row[5]))) == PERSON and sc > best:
                 best = sc
         return best
+
+    def boxes(self, img):
+        """返回所有 person 框（按置信度降序），坐标换算回原图。
+
+        为什么要框而不只是分数：龟壳、树干、布纹都能被 YOLO 判成 person 0.8+，
+        光看分数分不开；但"人"的框通常高瘦（h/w ≥ 1.4）、占画面比例也不会太扁。
+        拿来当第二重证据比单纯抬阈值可靠（抬阈值会误伤真背影）。
+        """
+        im = _to_bgr(img)
+        if im is None:
+            return []
+        h0, w0 = im.shape[:2]
+        x = self._prep(im)
+        if x is None:
+            return []
+        out = self.sess.run(None, {self.iname: x})[0]
+        k = min(INPUT / float(w0), INPUT / float(h0))
+        nw, nh = max(1, int(round(w0 * k))), max(1, int(round(h0 * k)))
+        dx, dy = (INPUT - nw) // 2, (INPUT - nh) // 2
+        res = []
+        for row in out[0]:
+            sc = float(row[4])
+            if sc < self.conf:
+                continue
+            if int(round(float(row[5]))) != PERSON:
+                continue
+            a, b, c, d = (float(row[0]), float(row[1]), float(row[2]), float(row[3]))
+            if c > a and d > b:                    # xyxy
+                x0, y0, x1, y1 = a, b, c, d
+            else:                                  # cxcywh
+                x0, y0, x1, y1 = a - c / 2, b - d / 2, a + c / 2, b + d / 2
+            res.append({"score": sc,
+                        "box": [(x0 - dx) / k, (y0 - dy) / k,
+                                (x1 - x0) / k, (y1 - y0) / k]})
+        res.sort(key=lambda q: -q["score"])
+        return res
 
 
 class FaceDetector:
@@ -256,3 +296,105 @@ class GenderDetector:
         p = e / e.sum()
         return {"female": float(p[0]), "male": float(p[1]),
                 "age": float(out[2]) * 100.0, "face": float(fs[0]["score"])}
+
+
+class NsfwDetector:
+    """NudeNet 320n（YOLOv8n 基座，12MB，onnxruntime CPU 约 10ms/帧）。
+
+    解决的是 CLIP 零样本判"裸露"不可靠的问题：CLIP 靠"画面像不像那句描述"，
+    对泳装、床照、局部特写这类全靠猜；NudeNet 是部位检测器，直接输出
+    「哪个部位、暴露还是遮挡、置信度多少」，不需要看到脸。
+    实测（正样本 = 此前 CLIP 判裸露的导出副本 15 个）：
+        exposed 部位检出 6/15 —— 其余 9 个多是泳装/遮挡， NudeNet 如实报 COVERED
+        （如 FEMALE_BREAST_COVERED 0.83），与"裸露(含泳装)"口径互补
+    另一面更重要：E:\视频\015 里 3 个 CLIP 从未判裸露的片子，NudeNet 报出了
+    BUTTOCKS_EXPOSED / FEMALE_BREAST_EXPOSED 0.63~0.72 —— 正是这批漏检。
+
+    score() 只取 exposed 六类的最高分；COVERED 类不参与（穿衣服的人也会给
+    BREAST_COVERED，当裸露分数会大误报）。想看依据用 last_label。
+    """
+
+    # 模型输出的 30 个标签里，这六个是"暴露"（判定裸露的唯一依据）
+    EXPOSED = ("FEMALE_BREAST_EXPOSED", "FEMALE_GENITALIA_EXPOSED",
+               "BUTTOCKS_EXPOSED", "ANUS_EXPOSED",
+               "MALE_GENITALIA_EXPOSED", "MALE_BREAST_EXPOSED")
+
+    def __init__(self, model_path=None, conf=0.30):
+        self.path = model_path or _default_nsfw()
+        if not os.path.isfile(self.path):
+            raise FileNotFoundError("缺少裸露检测模型：%s" % self.path)
+        from nudenet import NudeDetector
+        self.det = NudeDetector(model_path=self.path)
+        self.conf = float(conf)
+        self.last_label = None      # 最近一次命中的部位标签（解释用）
+
+    def info(self):
+        return {"model": os.path.basename(self.path), "target": "nsfw"}
+
+    def detect(self, img):
+        """返回 [{"class","score"}...]，只保留 conf 以上的检出（坐标不返回，省内存）。"""
+        im = _to_bgr(img)
+        if im is None:
+            return []
+        out = []
+        try:
+            for d in self.det.detect(np.ascontiguousarray(im)):
+                if float(d.get("score", 0)) >= self.conf:
+                    out.append({"class": str(d.get("class")),
+                                "score": float(d.get("score"))})
+        except Exception:
+            return []
+        return out
+
+    def score(self, img):
+        """暴露部位的最高置信度；没有任何 exposed 检出时 0.0。"""
+        best, lab = 0.0, None
+        for d in self.detect(img):
+            if d["class"] in self.EXPOSED and d["score"] > best:
+                best, lab = d["score"], d["class"]
+        self.last_label = lab
+        return best
+
+
+class HogPerson:
+    """HOG + SVM 行人检测（OpenCV 自带，不要模型文件、不用下载）：返回最高框的分数。
+
+    为什么加它：视频里大量"手托乌龟/手托鱼"，YOLOv10n 会把龟壳 + 手指判成
+    person 0.83~0.92（实测 E:\\视频\\032 的 33 张命中帧，几乎全是这种情况）。
+    HOG 认的是"整身轮廓"，对手部特写几乎全给 0：
+        负样本 33 张（手 / 龟 / 鱼特写）→ 32 张 0.000，最高 0.319
+    代价：正面站立、背影、走路能检出；大头照、坐姿、俯拍、远景常给 0。
+    所以它只当"没检到人脸时的第二重证据"，不当主判据。
+    """
+
+    def __init__(self, side=480):
+        self.side = int(side)
+        self._hog = None
+
+    def info(self):
+        return {"kind": "hog", "side": self.side}
+
+    def _get(self):
+        if self._hog is None:
+            h = cv2.HOGDescriptor()
+            h.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
+            self._hog = h
+        return self._hog
+
+    def score(self, img):
+        im = _to_bgr(img)
+        if im is None:
+            return 0.0
+        h, w = im.shape[:2]
+        k = min(1.0, self.side / float(max(h, w) or 1))
+        if k < 1.0:
+            im = cv2.resize(im, (max(16, int(w * k)), max(16, int(h * k))))
+        gray = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
+        try:
+            _, weights = self._get().detectMultiScale(gray, winStride=(8, 8),
+                                                      padding=(8, 8), scale=1.05)
+        except Exception:
+            return 0.0
+        if len(weights) == 0:
+            return 0.0
+        return float(np.asarray(weights).reshape(-1).max())

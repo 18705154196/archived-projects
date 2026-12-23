@@ -1,4 +1,4 @@
-# 出处: <工具库目录>\core\passwords.py @ 2026-12-06
+# 出处: D:\unpack-tool\core\passwords.py @ 2026-12-06
 # 归集：原样复制进 vendor/ 作为本项目依赖；不跨目录 import（便携包要能整体拷走）。
 """密码本：加载、排序、变体、命中缓存。
 

@@ -20,9 +20,9 @@
     {
       "engine": {
         "type": "mediascout",
-        "root": "<模型根目录>\\\\MediaScout",
+        "root": "C:\\\\本地模型区\\\\MediaScout",
         "python": "",                     # 留空自动找 runtime\\py312\\python.exe
-        "model_dir": "<模型目录>",
+        "model_dir": "C:\\\\本地模型区\\\\models\\\\chinese-clip-vit-base-patch16",
         "quantized": true,
         "threads": 6,
         "tiles": 1,                        # 0=整图 1=+中心 2=+四宫格
@@ -61,9 +61,9 @@ VIDEO_EXT = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".ts", ".m4v", ".we
 EXAMPLE_RULES: Dict[str, Any] = {
     "engine": {
         "type": "mediascout",
-        "root": r"<模型根目录>\MediaScout",
+        "root": r"C:\本地模型区\MediaScout",
         "python": "",
-        "model_dir": r"<模型目录>",
+        "model_dir": r"C:\本地模型区\models\chinese-clip-vit-base-patch16",
         "quantized": True, "threads": 6, "tiles": 1, "frames": 12,
     },
     "classes": {
@@ -159,7 +159,7 @@ def pick_python(rules: Dict[str, Any]) -> str:
     if root:
         cands += [os.path.join(root, "runtime", "py312", "python.exe"),
                   os.path.join(root, "runtime", "python", "python.exe")]
-    cands += [r"<Python路径>\python.exe", r"<Python路径>\python.exe"]
+    cands += [r"D:\Tools\Python313\python.exe", r"C:\Python313\python.exe"]
     if not getattr(sys, "frozen", False):
         cands.append(sys.executable)
     for c in cands:

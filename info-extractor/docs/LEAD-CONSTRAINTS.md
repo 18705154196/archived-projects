@@ -3,18 +3,18 @@
 > 这些是已核实的环境事实与不可协商的约束，架构设计必须遵守；不要再去“评估是否可行”。
 
 ## 1. 运行环境（已实测）
-- 目标：Windows 10/11 x64，离线便携。运行时复用 `<运行时目录>\python\python.exe`（3.13.14，可整目录复制）。
+- 目标：Windows 10/11 x64，离线便携。运行时复用 `D:\media-extract\python\python.exe`（3.13.14，可整目录复制）。
 - 可用三方库：`Pillow 13.0.0`、`numpy 2.5.4`、`PyYAML 6.0.3`。
 - **不可用**：`onnxruntime`（导入即段错误/退出码 139）、`cv2`、`flask`、`openpyxl`。
-  → Web 服务用标准库 `http.server`；xlsx 输出复用 `<运行时目录>\tools\xlsxwriter_lite.py`（纯手写 OOXML，无依赖）。
-- 二进制：`ffmpeg.exe` 在 `<运行时目录>\bin\`；`7z.exe` 在 `<协议端目录>\napcat\7z.exe`；`adb.exe` 在 `<ADB目录>\platform-tools\`（1.0.41）。
+  → Web 服务用标准库 `http.server`；xlsx 输出复用 `D:\media-extract\tools\xlsxwriter_lite.py`（纯手写 OOXML，无依赖）。
+- 二进制：`ffmpeg.exe` 在 `D:\media-extract\bin\`；`7z.exe` 在 `D:\qq-video-collector\napcat\7z.exe`；`adb.exe` 在 `D:\adb-tools\platform-tools\`（1.0.41）。
 - 加密算法一律走 Windows CNG `bcrypt.dll` 的 ctypes 封装（AES-ECB / AES-GCM / DPAPI 走 `crypt32.dll`），**不引入 cryptography/pycryptodome**。
 
 ## 2. 可直接复用（不要重写）
-- `<运行时目录>\core\`：`scanner.py`（遍历、EDR 诱饵 `!!!` 跳过、系统目录跳过）、`dedupe.py`（三级哈希）、`extract.py`（硬链接/复制/剪切三闸）、`paths.py`、`store.py`（SQLite 断点）。
-- `<运行时目录>\core\delutil.py`：原生删除（kernel32，不进回收站）。
-- `<工具库目录>\core\passwords.py`：密码本与变体（注意其已修 bug：展开前 `yield from seq`）。
-- `<工具库目录2>\organize.py`：账号/密码/链接提取正则（只借正则与归一化逻辑，不引它的数据模型）。
+- `D:\media-extract\core\`：`scanner.py`（遍历、EDR 诱饵 `!!!` 跳过、系统目录跳过）、`dedupe.py`（三级哈希）、`extract.py`（硬链接/复制/剪切三闸）、`paths.py`、`store.py`（SQLite 断点）。
+- `D:\media-extract\core\delutil.py`：原生删除（kernel32，不进回收站）。
+- `D:\unpack-tool\core\passwords.py`：密码本与变体（注意其已修 bug：展开前 `yield from seq`）。
+- `D:\organizer\organize.py`：账号/密码/链接提取正则（只借正则与归一化逻辑，不引它的数据模型）。
 - 复用方式：**复制进新项目 `vendor/` 并保留出处注释**，不跨目录 import（便携包要能整体拷走）。
 
 ## 3. 安全红线（写进代码，不可配置关闭）

@@ -1,8 +1,8 @@
 import os
 import sqlite3
 
-DB = r"<运行时数据库>"
-OUT = r"<实测输出目录>"
+DB = r"C:\软件安装包\重要信息提取器\发布\重要信息提取器_便携版\data\taskhub.db"
+OUT = r"C:\微信4.0提取_20261206"
 TASK = 4
 
 c = sqlite3.connect(DB)

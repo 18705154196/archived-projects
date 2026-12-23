@@ -8,6 +8,9 @@
       "detector": "person_face",
       "min_score_detector": 0.5,
       "face_threshold": 0.75,
+      "need_body": true,
+      "hog_min": 0.4,
+      "note": "有清楚人脸即算；没脸时必须 YOLO 人形 + HOG 行人检测双重确认（压手/宠物特写误报）。不想要这道关就把 need_body 改成 false",
       "prompts": [
         "一个人物的照片",
         "人脸的特写照片",
@@ -33,7 +36,11 @@
       "detector": "gender",
       "gender": "female",
       "min_score_detector": 0.6,
+      "face_threshold": 0.75,
       "default_off": true,
+      "suppress_screenshot": true,
+      "shot_face_min": 96,
+      "note": "suppress_screenshot：画面被判为屏幕截图/聊天记录时，头像里的小脸（短边 < shot_face_min 像素）不当真人判男女——截图头像曾被 genderage 判成女性 1.00。截图中脸够大的真人仍照判。设 false 关掉这道闸",
       "prompts": [
         "一个女人的照片",
         "女性的自拍或人像",
@@ -46,7 +53,10 @@
       "detector": "gender",
       "gender": "male",
       "min_score_detector": 0.6,
+      "face_threshold": 0.75,
       "default_off": true,
+      "suppress_screenshot": true,
+      "shot_face_min": 96,
       "prompts": [
         "一个男人的照片",
         "男性的自拍或人像",
@@ -115,6 +125,8 @@
       "id": "nude",
       "name": "裸露",
       "min_score": 0.86,
+      "detector": "nsfw",
+      "min_score_detector": 0.6,
       "prompts": [
         "裸露的人体",
         "全裸或半裸的人",
@@ -166,6 +178,21 @@
         "河流或湖面",
         "户外旅行的风景照"
       ]
+    },
+    {
+      "id": "shortvideo",
+      "name": "短视频",
+      "detector": "duration",
+      "max_dur": 5,
+      "prompts": [],
+      "note": "只按时长判：视频短于 max_dur 秒就算命中。图片永不命中，也不参与 CLIP 打分（改秒数只重算视频）"
+    },
+    {
+      "id": "broken",
+      "name": "损坏视频",
+      "detector": "broken",
+      "prompts": [],
+      "note": "打不开 / 解不出画面 / 只解出不到一半帧的视频都归这里。抽帧本来就在做，不计额外时间"
     }
   ]
 }

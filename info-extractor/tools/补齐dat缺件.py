@@ -2,10 +2,10 @@ import os
 import sqlite3
 import sys
 
-sys.path.insert(0, r"<项目目录>")
+sys.path.insert(0, r"C:\软件安装包\重要信息提取器")
 from core import wechat  # noqa: E402
 
-DB = r"<运行时数据库>"
+DB = r"C:\软件安装包\重要信息提取器\发布\重要信息提取器_便携版\data\taskhub.db"
 TASK = 4
 
 c = sqlite3.connect(DB)

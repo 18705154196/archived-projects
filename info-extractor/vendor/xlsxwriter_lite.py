@@ -1,4 +1,4 @@
-# 出处: <运行时目录>\tools\xlsxwriter_lite.py @ 2026-12-06
+# 出处: D:\media-extract\tools\xlsxwriter_lite.py @ 2026-12-06
 # 归集：原样复制进 vendor/ 作为本项目依赖；不跨目录 import（便携包要能整体拷走）。
 # 同步核对 2026-12-06 18:28：源文件当日 17:45 仅在 __main__ 演示块新增一行
 #   sys.stdout.reconfigure(...)（且源未 import sys，直接跑会 NameError）。

@@ -37,6 +37,6 @@ d.text((60, y + 95), "有效期限  2020.01.01-2040.01.01", font=f_small, fill=(
 # 右侧人像占位
 d.rectangle([610, 150, 790, 400], fill=(200, 205, 210))
 
-out = r"<测试样本>"
+out = r"C:\软件安装包\重要信息提取器\tools\_测试身份证.jpg"
 img.save(out, quality=92)
 print("已生成", out)

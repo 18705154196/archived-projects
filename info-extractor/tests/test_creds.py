@@ -26,7 +26,7 @@ from qa_util import QACase, leak_report, sha256_file, walk_files  # noqa: E402
 
 from core import common, creds, pipeline  # noqa: E402
 
-LOCALAPPDATA = os.environ.get("LOCALAPPDATA", r"%LOCALAPPDATA%")
+LOCALAPPDATA = os.environ.get("LOCALAPPDATA", r"C:\Users\Administrator\AppData\Local")
 BROWSERS = {
     "Chrome": os.path.join(LOCALAPPDATA, "Google", "Chrome", "User Data"),
     "Edge": os.path.join(LOCALAPPDATA, "Microsoft", "Edge", "User Data"),

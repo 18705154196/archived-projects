@@ -48,7 +48,7 @@ __all__ = [
 #: 以前的教训：版本号硬编码在 webui.py 的 HTML 常量里，迭代到 v2.12 时页头还写着
 #: v2.9，用户按页头判断版本就会误判（源码 zip 里使用说明也停在 v2.9）。
 #: 改版本只改这一行，别再散落在别处。
-APP_VERSION = "2.13"
+APP_VERSION = "2.17"
 
 # ---------------------------------------------------------------- 类别枚举
 
@@ -158,16 +158,41 @@ def _bootstrap_path() -> None:
 _bootstrap_path()
 
 
+def abs_keep(path: Any) -> str:
+    """绝对化路径，但**不让 Win32 参与**——结尾的点和空格会原样保留。
+
+    为什么不能用 ``os.path.abspath``：它内部走 ``GetFullPathNameW``，会把
+    ``名字.`` 规范成 ``名字``（结尾的点、空格一并吃掉）。于是磁盘上明明有这个
+    文件，程序却认为它「不存在」：``os.stat`` 抛 FileNotFoundError、复制报
+    「源文件不可读」、删除也删不到。K 盘 ``2026-04 - 副本(1)`` 里那两张图
+    就是这么被漏掉的。
+
+    绝对路径只做纯字符串 ``normpath``（折叠 ``..`` 和 ``/``，不碰文件名）；
+    只有相对路径才退回 ``abspath`` 锚到当前目录。
+    """
+    p = os.fspath(path)
+    if not isinstance(p, str):
+        p = str(p)
+    if p.startswith("\\\\?\\"):
+        return p
+    if os.path.isabs(p):
+        return os.path.normpath(p)
+    return os.path.abspath(p)
+
+
 def lp(path: Any) -> str:
     """返回带 ``\\\\?\\`` 前缀的绝对路径（长路径安全）。
 
     非 Windows 平台原样返回 abspath；已经是前缀形式的不重复添加。
     UNC 路径 ``\\\\server\\share`` 转成 ``\\\\?\\UNC\\server\\share``。
+
+    这里用 :func:`abs_keep` 而不是 ``os.path.abspath``：带 ``\\\\?\\`` 前缀的
+    路径由 Win32 原样交给文件系统，结尾的点/空格就不会被规范化掉。
     """
     p = os.fspath(path)
     if not isinstance(p, str):
         p = str(p)
-    p = os.path.abspath(p)
+    p = abs_keep(p)
     if p.startswith("\\\\?\\"):
         return p
     if os.name != "nt":

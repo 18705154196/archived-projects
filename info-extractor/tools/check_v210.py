@@ -46,7 +46,7 @@ chk("普通 zip 不误判", not (lst_zip and Pipeline._looks_like_apk(lst_zip)))
 # 4) HLS 隐藏名 → 可读名
 chk("点号 hex 目录改名", tsfix._group_name(r"X:\.78c3128e6830a527efbd38132c6ccfcc") == "HLS_78c3128e",
     tsfix._group_name(r"X:\.78c3128e6830a527efbd38132c6ccfcc"))
-chk("普通目录名保留", tsfix._group_name(r"<示例目录>\QQ") == "QQ", tsfix._group_name(r"<示例目录>\QQ"))
+chk("普通目录名保留", tsfix._group_name(r"X:\Movies\QQ") == "QQ", tsfix._group_name(r"X:\Movies\QQ"))
 
 print("\n==== 汇总 PASS %d / FAIL %d ====" % (ok, fail))
 sys.exit(0 if fail == 0 else 1)

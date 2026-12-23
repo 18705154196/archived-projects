@@ -13,7 +13,7 @@ import re
 import shutil
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as _fut_wait
 from typing import Any, Callable, Dict, List, Optional, Sequence
 from . import adb as adb_mod
 from . import archiver, audiocache, chatdir, classify, common, creds as creds_mod, idcard_ocr, placer, scanner, store, typer, wechat
@@ -60,6 +60,13 @@ _APDATA_DATA_EXTS = frozenset((".json", ".dat", ".bin", ".xml", ".js", ".plist",
                                ".cfg", ".ini", ".db", ".sqlite", ".html", ".htm"))
 
 _JUNK_RE = re.compile(r"^[0-9a-fA-F]{32}_t$")
+
+#: **未完成下载**的续传临时文件（v2.15）：迅雷 .xltd（含 .xltd.cfg）、µTorrent .!ut、
+#: 比特彗星 .bc!、Firefox/IDM .part / .partN、Chrome .crdownload、aria2 .aria2、迅雷旧版 .td。
+#: 这类文件是**下载器自己的半成品数据**：拷到别处既打不开、也无法继续续传，
+#: 只有留在原下载目录里由原下载器接管才有意义 —— 所以一律不提取，只在报告里列出来。
+_INCOMPLETE_RE = re.compile(
+    r"\.(xltd|!ut|bc!|aria2|downloading|crdownload|td)(\.cfg)?$|\.part\d*$", re.I)
 
 
 def _is_junk_name(name: str) -> bool:
@@ -974,27 +981,57 @@ class Pipeline:
 
     def _run_pool(self, task_id: int, rows: List[Dict[str, Any]], total: int,
                   workers: int, progress_cb: Optional[Callable[[Dict[str, Any]], None]]) -> bool:
-        """线程池跑普通文件；返回 ``True`` 表示遇到 tampered（需要整任务停下）。"""
+        """线程池跑普通文件；返回 ``True`` 表示遇到 tampered（需要整任务停下）。
+
+        v2.15 重写。旧版把**全部** rows 一次性 submit 进池、再一个个收结果，导致：
+
+        * 点「暂停」/「取消」只在提交那一刻看标志，而 submit 不阻塞、几万条一瞬间就交完，
+          之后收结果的循环里再没有检查点 —— 按钮点了形同虚设，非得等整批跑完
+          （实测：31509 条跑到一万多条，按了暂停还在涨）。
+        * 想靠 ``Future.cancel()`` 把队列里的收回来也不可靠：CPython 里对已入队的工作项
+          经常直接返回 False（实测 200 个在排队，取消成功 0 个）。
+
+        现在改成「滑动窗口」：在途最多 ``workers + 4`` 条，完成一条补一条；
+        暂停/取消时**立刻停止补新任务**，等在途的这几条做完就返回。剩下的行仍是 pending，
+        点「继续」接着跑，已完成的一条都不重做。
+        """
         severe = False
+        max_inflight = max(2, workers + 4)
+        it = iter(rows)
+        exhausted = False
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="mh") as ex:
-            futs = {}
-            for row in rows:
-                if self._pause.is_set() or self._cancel.is_set():
+            inflight: Dict[Any, Dict[str, Any]] = {}
+            while True:
+                while (not exhausted and len(inflight) < max_inflight
+                       and not self._pause.is_set() and not self._cancel.is_set()):
+                    row = next(it, None)
+                    if row is None:
+                        exhausted = True
+                        break
+                    inflight[ex.submit(self._process_one, row)] = row
+                if not inflight:
                     break
-                futs[ex.submit(self._process_one, row)] = row
-            for fut, row in futs.items():
-                try:
-                    if fut.result():
-                        severe = True
-                except Exception as exc:  # noqa: BLE001
-                    fid = int(row["id"])
-                    self._mark(fid, "failed", errcode=common.E_IO,
-                                          reason=f"未预期异常:{exc.__class__.__name__}")
-                    self._manifest(fid)
-                    common.logx("ERROR", "单条处理异常（并行）", file_id=fid,
-                                err=f"{exc.__class__.__name__}: {str(exc)[:80]}")
-                self._bump_processed(task_id, progress_cb, total)
+                done, _ = _fut_wait(list(inflight), return_when=FIRST_COMPLETED)
+                for fut in done:
+                    row = inflight.pop(fut, None)
+                    if row is None:
+                        continue
+                    try:
+                        if fut.result():
+                            severe = True
+                    except Exception as exc:  # noqa: BLE001
+                        fid = int(row["id"])
+                        self._mark(fid, "failed", errcode=common.E_IO,
+                                   reason=f"未预期异常:{exc.__class__.__name__}")
+                        self._manifest(fid)
+                        common.logx("ERROR", "单条处理异常（并行）", file_id=fid,
+                                    err=f"{exc.__class__.__name__}: {str(exc)[:80]}")
+                    self._bump_processed(task_id, progress_cb, total)
+                    if severe:
+                        break
                 if severe:
+                    break
+                if exhausted and not inflight:
                     break
         self.flush_marks()
         return severe
@@ -1011,6 +1048,14 @@ class Pipeline:
         # App 私有数据碎片：魔数都认不出的配置/缓存数据（网易云加密记录、小程序资源等），
         # 单独拿出来没有任何用途，不提取。音频缓存类（.kge/.uc!/.mflac 等）走解密流程，豁免。
         _ext = os.path.splitext(str(row.get("rel_path") or src).replace("/", "\\"))[1].lower()
+        # v2.15：下载器没下完的续传数据（.xltd/.!ut/.partN/.crdownload…）不搬。
+        # 它们的「.rar.xltd」形态会被当压缩包、「.mp4.bt.xltd」会被当视频，
+        # 看着体积很大，其实一个都打不开，搬过去只是白占盘、还白耗复制时间。
+        _basename = str(row.get("rel_path") or src).replace("/", "\\").rsplit("\\", 1)[-1]
+        if _INCOMPLETE_RE.search(_basename):
+            self._mark(fid, "skipped", reason="未完成下载的续传临时文件，不提取")
+            self._manifest(fid)
+            return False
         _apdata = _APP_DATA_RE.search(src) is not None
         if _apdata and str(row.get("typer_kind")) == "unknown" and _ext not in _UNKNOWN_KEEP_EXTS:
             self._mark(fid, "skipped", reason="无法识别的数据碎片，不提取")

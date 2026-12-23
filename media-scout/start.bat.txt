@@ -1,5 +1,5 @@
 @echo off
-title MediaScout v1.9.3
+title MediaScout v1.18.1
 cd /d "%~dp0"
 
 if not exist "runtime\py312\python.exe" (

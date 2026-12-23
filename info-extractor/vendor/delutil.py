@@ -1,4 +1,4 @@
-# 出处: <运行时目录>\core\delutil.py @ 2026-12-06
+# 出处: D:\media-extract\core\delutil.py @ 2026-12-06
 # 归集：原样复制进 vendor/ 作为本项目依赖；不跨目录 import（便携包要能整体拷走）。
 # -*- coding: utf-8 -*-
 """原生（绕过 Python 层「安全删除」钩子）的删除工具。
@@ -22,7 +22,13 @@ _FILE_ATTRIBUTE_DIRECTORY = 0x10
 
 
 def _long_path(p: str) -> str:
-    p = os.path.abspath(p)
+    p = str(p)
+    if p.startswith("\\\\?\\"):
+        return p
+    # 不能用 os.path.abspath：它会把文件名结尾的点/空格规范化掉，
+    # 于是 ``名字.`` 变成 ``名字``、删的就不是那个文件了。
+    # 绝对路径只做纯字符串 normpath，相对路径才锚到当前目录。
+    p = os.path.normpath(p) if os.path.isabs(p) else os.path.abspath(p)
     if p.endswith("\\") and len(p) > 3:  # 根目录 D:\ 不能加前缀后再去尾
         p = p[:-1]
     if not p.startswith("\\\\?\\"):

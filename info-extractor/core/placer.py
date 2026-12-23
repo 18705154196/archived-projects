@@ -350,7 +350,10 @@ def place(src: str, *, out_root: str, category: common.Category, volume: str,
     del cfg  # 目前落盘行为不依赖配置，预留在签名里保证调用方未来兼容
     if mode not in ("copy", "link", "move"):
         mode = "copy"
-    src_abs = os.path.abspath(common.unlp(src))
+    # ★ 不能用 os.path.abspath：它会把文件名结尾的点/空格规范化掉，导致
+    #   ``名字.`` 变成 ``名字``、stat 直接报 FileNotFoundError（v2.16 及以前
+    #   这类文件一律 failed「源文件不可读」）。abs_keep 只做纯字符串折叠。
+    src_abs = common.abs_keep(common.unlp(src))
     try:
         st0 = os.stat(common.lp(src_abs))
     except PermissionError:

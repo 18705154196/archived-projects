@@ -6,16 +6,35 @@
 <title>MediaScout · 本地媒体筛查台</title>
 <style>
 :root{
-  --bg:#f6f7f9; --panel:#ffffff; --line:#e4e7ec; --text:#1b1f24; --dim:#667085;
-  --brand:#2f6fed; --brand-soft:#eaf1ff; --hit:#d92d20; --hit-soft:#fff1f0;
-  --ok:#12805c; --shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.1);
+  --bg:#f5f6f8; --panel:#ffffff; --field:#fcfcfd; --line:#e5e8ee; --line-2:#f0f2f5;
+  --text:#171b21; --text-2:#344054; --dim:#68707d;
+  --brand:#2f6fed; --brand-2:#6aa1ff; --brand-soft:#eef3ff; --brand-line:#b9d0ff;
+  --hit:#d92d20; --hit-soft:#fff2f1; --hit-line:#f3c0bc;
+  --ok:#12805c; --warn:#b54708; --warn-soft:#fffaeb; --warn-line:#fedf89;
+  --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.08);
+  --shadow-2:0 10px 28px rgba(16,24,40,.10),0 2px 6px rgba(16,24,40,.06);
+  --r-sm:8px; --r-md:10px; --r-lg:14px; --r-xl:18px;
+  --ease:cubic-bezier(.2,0,0,1); --fast:150ms;
+  color-scheme:light dark;
+}
+/* 暗色：跟系统走。晚上筛片子的人多，白底太扎眼 —— 变量一套就够，结构不用动 */
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0d1015; --panel:#151922; --field:#1a1f29; --line:#252c38; --line-2:#1f2530;
+    --text:#e8ebf0; --text-2:#c4cad6; --dim:#8d97a8;
+    --brand:#5b8cff; --brand-2:#8fb4ff; --brand-soft:#1a2440; --brand-line:#33508e;
+    --hit:#f97066; --hit-soft:#2a1514; --hit-line:#5c2b27;
+    --ok:#3ddc97; --warn:#fdb022; --warn-soft:#2a1f0c; --warn-line:#5c4415;
+    --shadow:0 1px 2px rgba(0,0,0,.5);
+    --shadow-2:0 12px 32px rgba(0,0,0,.55);
+  }
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);
   font:14px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
 .wrap{max-width:1360px;margin:0 auto;padding:22px 24px 60px}
 header{display:flex;align-items:center;gap:14px;margin-bottom:18px;flex-wrap:wrap}
-.logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#2f6fed,#6aa1ff);
+.logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,var(--brand),var(--brand-2));
   display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:18px}
 h1{font-size:19px;margin:0;font-weight:650;letter-spacing:.3px}
 .sub{color:var(--dim);font-size:12.5px;margin-top:1px}
@@ -23,89 +42,191 @@ h1{font-size:19px;margin:0;font-weight:650;letter-spacing:.3px}
 .badge span{background:var(--panel);border:1px solid var(--line);border-radius:999px;
   padding:5px 12px;font-size:12px;color:var(--dim);box-shadow:var(--shadow)}
 .badge b{color:var(--text);font-weight:600}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+/* 离线标：一个绿点 + 一句话，比两个并排的营销式标签安静 */
+.badge .offline{display:inline-flex;align-items:center;gap:6px;color:var(--ok);
+  border-color:color-mix(in srgb,var(--ok) 28%,var(--line))}
+.badge .offline i{width:6px;height:6px;border-radius:50%;background:var(--ok);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
   padding:18px 20px;box-shadow:var(--shadow);margin-bottom:16px}
 .grid{display:grid;grid-template-columns:minmax(260px,1fr) 140px 132px 152px 152px;gap:14px}
 @media(max-width:1120px){.grid{grid-template-columns:1fr 1fr}.grid .field:first-child{grid-column:1/-1}}
 .field label{display:block;font-size:12px;color:var(--dim);margin-bottom:6px;font-weight:600}
+.field label.swline{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:500;
+  color:var(--txt);margin:0;padding:9px 11px;border:1px solid var(--line);border-radius:9px;
+  background:var(--field);cursor:pointer}
+.field label.swline input{width:auto;margin:0;flex:none;accent-color:var(--brand);cursor:pointer}
 input[type=text],input[type=number],select{width:100%;padding:9px 11px;border:1px solid var(--line);
-  border-radius:9px;font:inherit;background:#fcfcfd;outline:none}
+  border-radius:9px;font:inherit;background:var(--field);outline:none}
 input[type=text]:focus,select:focus,input[type=number]:focus{border-color:var(--brand);
   box-shadow:0 0 0 3px rgba(47,111,237,.12)}
 .rowpath{display:flex;gap:8px}
 .rowpath input{flex:1;min-width:0}
-button{font:inherit;border-radius:9px;border:1px solid var(--line);background:#fff;
+button{font:inherit;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--panel);color:var(--text);
   padding:9px 15px;cursor:pointer;font-weight:600;color:var(--text);white-space:nowrap}
-button:hover{background:#f3f5f8}
+button:hover{background:var(--line-2)}
 button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
 button.primary:hover{filter:brightness(1.06)}
 button.primary:disabled{opacity:.5;cursor:not-allowed;filter:none}
-button.danger{color:var(--hit);border-color:#f3c0bc}
+button.danger{color:var(--hit);border-color:var(--hit-line)}
 .chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:2px}
-.chip{border:1px solid var(--line);background:#fcfcfd;border-radius:8px;padding:6px 11px;
+.chip{border:1px solid var(--line);background:var(--field);border-radius:8px;padding:6px 11px;
   font-size:13px;cursor:pointer;user-select:none;transition:.12s;position:relative}
 .chip .chipbtns{position:absolute;right:-9px;top:-10px;display:none;gap:3px}
 .chip:hover .chipbtns{display:flex}
 .chip .chipbtn{width:17px;height:17px;line-height:15px;text-align:center;border-radius:50%;
-  background:#fff;border:1px solid var(--line);color:#98a2b3;font-size:11px;font-style:normal}
-.chip .chipbtn:hover{background:#eef4ff;color:#1d4ed8;border-color:#b9d0ff}
-.chip .chipbtn.del:hover{background:#fdecea;color:var(--hit);border-color:#f3c0bc}
-.mini{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;
+  background:var(--panel);border:1px solid var(--line);color:var(--dim);font-size:11px;font-style:normal}
+.chip .chipbtn:hover{background:var(--brand-soft);color:var(--brand);border-color:var(--brand-line)}
+.chip .chipbtn.del:hover{background:var(--hit-soft);color:var(--hit);border-color:var(--hit-line)}
+.mini{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:5px 10px;
   font-size:12.5px;cursor:pointer}
-.mini:hover{border-color:#b9d0ff;color:#1d4ed8}
-.editor{border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:10px;background:#fbfcfe}
+.mini:hover{border-color:var(--brand-line);color:var(--brand)}
+.editor{border:1px solid var(--line);border-radius:var(--r-md);padding:12px;margin-top:10px;background:var(--field)}
 .editor label{display:block;font-size:12px;color:var(--dim);margin:9px 0 4px;font-weight:600}
 .editor input[type=text],.editor textarea{width:100%;box-sizing:border-box}
 .hidden{display:none!important}
-.chip.on{background:var(--brand-soft);border-color:#b9d0ff;color:#1d4ed8;font-weight:600}
+.chip.on{background:var(--brand-soft);border-color:var(--brand-line);color:var(--brand);font-weight:600}
+/* chip 上的命中数：扫完一眼看出哪一类最多，不用翻结果区 */
+.chip .cnt{margin-left:6px;font-style:normal;font-size:11px;color:var(--dim);font-weight:600}
+.chip.has-hit .cnt{color:var(--hit)}
 .toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;
   padding-top:14px;border-top:1px dashed var(--line)}
 .thr{display:flex;align-items:center;gap:10px}
 input[type=range]{width:170px;accent-color:var(--brand)}
 .thrval{font-variant-numeric:tabular-nums;font-weight:650;color:var(--brand);min-width:42px}
-progress{flex:1;height:9px;border-radius:99px;border:none;background:#eceff3;min-width:180px}
-progress::-webkit-progress-bar{background:#eceff3;border-radius:99px}
-progress::-webkit-progress-value{background:linear-gradient(90deg,#2f6fed,#7aa8ff);border-radius:99px}
+progress{flex:1;height:9px;border-radius:99px;border:none;background:var(--line-2);min-width:180px}
+progress::-webkit-progress-bar{background:var(--line-2);border-radius:99px}
+progress::-webkit-progress-value{background:linear-gradient(90deg,var(--brand),var(--brand-2));border-radius:99px}
 .stat{font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums}
 .stat b{color:var(--text)}
 .results{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;
+/* 按类别排时的分组标题：占满一整行，滚动时也能一眼看出换类了 */
+.grph{grid-column:1/-1;display:flex;align-items:center;gap:10px;margin:6px 0 -2px;
+  font-size:13px;font-weight:700;color:var(--text-2)}
+.grph:first-child{margin-top:0}
+.grph i{flex:1;height:1px;background:var(--line);font-style:normal}
+.grph em{font-style:normal;font-weight:500;font-size:12px;color:var(--dim)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;
   cursor:pointer;transition:.15s;box-shadow:var(--shadow);position:relative}
-.card:hover{transform:translateY(-2px);border-color:#c7d3e8;box-shadow:0 6px 16px rgba(16,24,40,.1)}
-.card .thumb{width:100%;aspect-ratio:1/1;object-fit:cover;background:#eef0f4;display:block}
+.card:hover{transform:translateY(-2px);border-color:var(--brand-line);box-shadow:var(--shadow-2)}
+.card .thumb{width:100%;aspect-ratio:1/1;object-fit:cover;background:var(--line-2);display:block}
 .card .body{padding:8px 10px 10px}
-.card .nm{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#344054}
+.card .nm{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-2)}
 .card .sc{display:flex;align-items:center;gap:6px;margin-top:6px}
-.bar{flex:1;height:5px;background:#eceff3;border-radius:99px;overflow:hidden}
+.bar{flex:1;height:5px;background:var(--line-2);border-radius:99px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--brand);border-radius:99px}
 .card.hit .bar i{background:var(--hit)}
-.card.hit{border-color:#f6bdb8}
+.card.hit{border-color:var(--hit-line)}
 .pill{position:absolute;top:8px;left:8px;background:rgba(217,45,32,.94);color:#fff;
   font-size:11px;padding:2px 8px;border-radius:99px;font-weight:600}
 .pill.v{background:rgba(47,111,237,.94)}
+/* 原件已被手动删除的卡片：整体变白变灰，一眼知道这条不用再管 */
+.card.gone{opacity:.45;filter:grayscale(1)}
+.card.gone .thumb{opacity:.12}
+.card.gone .pill.gone{background:rgba(120,120,120,.94)}
 .foot{position:absolute;right:8px;bottom:8px;font-size:11px;color:#fff;
   background:rgba(0,0,0,.55);padding:1px 7px;border-radius:99px;font-variant-numeric:tabular-nums}
 .empty{text-align:center;color:var(--dim);padding:46px 0;font-size:13.5px}
-.det{position:fixed;inset:0;background:rgba(16,24,40,.45);display:none;
+.det{position:fixed;inset:0;background:rgba(9,12,18,.55);backdrop-filter:blur(2px);display:none;
   align-items:center;justify-content:center;padding:30px;z-index:50}
 .det.on{display:flex}
-.det .box{background:#fff;border-radius:16px;max-width:920px;width:100%;max-height:88vh;
+.det .box{background:var(--panel);border-radius:16px;max-width:920px;width:100%;max-height:88vh;
   overflow:auto;padding:20px 22px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
 .det h3{margin:0 0 4px;font-size:15px;word-break:break-all}
 .det .p{color:var(--dim);font-size:12px;word-break:break-all;margin-bottom:12px}
-.det img{max-width:100%;border-radius:10px;margin-bottom:12px;background:#eef0f4}
+.det img{max-width:100%;border-radius:var(--r-md);margin-bottom:12px;background:var(--line-2)}
 table{width:100%;border-collapse:collapse;font-size:13px}
-td{padding:5px 0;border-bottom:1px solid #f1f3f6}
+td{padding:5px 0;border-bottom:1px solid var(--line-2)}
 td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .hidden{display:none!important}
 .note{font-size:12px;color:var(--dim);margin-top:8px}
 textarea{width:100%;min-height:66px;padding:9px 11px;border:1px solid var(--line);
-  border-radius:9px;font:12.5px/1.6 ui-monospace,Consolas,monospace;background:#fcfcfd;resize:vertical}
+  border-radius:9px;font:12.5px/1.6 ui-monospace,Consolas,monospace;background:var(--field);color:var(--text);resize:vertical}
 a{color:var(--brand);text-decoration:none}
-.banner{background:#fffaeb;border:1px solid #fedf89;color:#93370d;border-radius:10px;
+.banner{background:var(--warn-soft);border:1px solid var(--warn-line);color:var(--warn);border-radius:10px;
   padding:9px 13px;font-size:12.5px;margin-bottom:14px;display:flex;gap:10px;align-items:center}
-.banner button{padding:4px 10px;font-size:12px;background:#fff;border-color:#fedf89;color:#93370d}
+.banner button{padding:4px 10px;font-size:12px;background:var(--panel);border-color:var(--warn-line);color:var(--warn)}
 .loadmore{display:flex;justify-content:center;margin-top:18px}
+/* 目录勾选器（一次勾很多个子目录，比连续弹窗快） */
+.pklist{border:1px solid var(--line);border-radius:var(--r-md);max-height:44vh;overflow:auto;background:var(--field)}
+.pkrow{display:flex;align-items:center;gap:9px;padding:7px 11px;border-bottom:1px solid var(--line-2);cursor:pointer}
+.pkrow:last-child{border-bottom:none}
+.pkrow:hover{background:var(--brand-soft)}
+.pkrow input[type=checkbox]{width:15px;height:15px;accent-color:var(--brand);cursor:pointer;flex-shrink:0}
+.pkrow .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.pkrow.on .nm{font-weight:650;color:var(--brand)}
+.pkrow .go{font-size:11.5px;color:var(--brand);padding:2px 9px;border:1px solid var(--brand-line);border-radius:6px;background:var(--panel);cursor:pointer}
+.pkrow .go:hover{background:var(--brand-soft)}
+.pkrow .cnt{font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+.pkbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.pkbar input{flex:1;min-width:180px}
+.pknow{font-size:12.5px;color:var(--dim);word-break:break-all}
+.pknow b{color:var(--text);font-weight:600}
+/* ---------- 体验细节 ---------- */
+/* 键盘可达性：只有键盘聚焦才出环，鼠标点击不闪 */
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:6px}
+button{transition:background var(--fast) var(--ease),border-color var(--fast) var(--ease),
+  transform 90ms var(--ease),box-shadow var(--fast) var(--ease)}
+button:active{transform:scale(.985)}
+button:disabled{opacity:.55;cursor:not-allowed}
+/* 数字统一等宽，进度/分数跳动时不会左右抖 */
+.stat,.thrval,.foot,.pkrow .cnt,td:last-child{font-variant-numeric:tabular-nums}
+/* 结果筛选条吸顶：几百条往下翻时也能随手换筛选 */
+.rtools{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);
+  backdrop-filter:blur(8px);border:none;border-bottom:1px solid var(--line);border-radius:0;
+  padding:10px 0;margin:0 0 14px!important}
+#q{width:200px;padding:8px 11px;font-size:13px}
+#q::-webkit-search-cancel-button{cursor:pointer}
+/* 识别项分组：一眼分清"专用检测器 / 语义识别 / 文件属性" */
+#chips{display:flex;flex-direction:column;gap:9px;margin-top:8px}
+.chipsec{display:flex;align-items:flex-start;gap:10px}
+.chipsec>em{flex:0 0 72px;font-style:normal;font-size:11.5px;color:var(--dim);
+  padding-top:7px;letter-spacing:.3px;text-align:right}
+.chipsec>.chips{margin-top:0;flex:1}
+/* 卡片命中时左侧一道红条，扫视一堆缩略图时更快定位 */
+.card.hit::after{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--hit)}
+.card .thumb{transition:transform var(--fast) var(--ease)}
+.card:hover .thumb{transform:scale(1.03)}
+.card .sub{font-size:11px;color:var(--dim);margin-top:3px;display:flex;align-items:center;
+  justify-content:space-between;gap:6px;min-height:18px;padding-right:50px}
+/* 卡片上的「定位」：平时淡显（别让人猜有什么），鼠标移上去变实
+   —— 最初做成 hover 才 0→1 出现，但远程/内嵌浏览器里 hover 状态不可靠，
+   索性默认就可见，只做透明度强弱 */
+.locbtn{opacity:.62;font-size:11px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);
+  background:var(--panel);color:var(--dim);cursor:pointer;margin-left:auto;
+  transition:opacity var(--fast) var(--ease),color var(--fast) var(--ease),border-color var(--fast) var(--ease)}
+.card:hover .locbtn,.locbtn:focus-visible{opacity:1}
+.locbtn:hover{color:var(--brand);border-color:var(--brand-line)}
+/* 导出选项收成一个折叠：两个勾选框平时不占地方，要用再展开 */
+.expo{border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);padding:2px 10px}
+.expo>summary{cursor:pointer;font-size:13px;color:var(--text-2);padding:6px 0;list-style:none;user-select:none}
+.expo>summary::-webkit-details-marker{display:none}
+.expo>summary::before{content:'▸';display:inline-block;width:14px;color:var(--dim)}
+.expo[open]>summary::before{content:'▾'}
+.expo .stat{display:flex;align-items:center;gap:6px;cursor:pointer;margin:2px 0 8px;font-size:12.5px}
+/* 「导出后删原文件」故意放在折叠外：藏起来的危险开关等于没有开关 */
+.danger{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:7px 11px;
+  border:1px dashed var(--line);border-radius:var(--r-md);color:var(--dim);cursor:pointer;user-select:none;
+  transition:color var(--fast) var(--ease),border-color var(--fast) var(--ease),background var(--fast) var(--ease)}
+.danger:hover{border-color:var(--hit-line)}
+.danger:has(input:checked){color:var(--hit);border-color:var(--hit-line);background:var(--hit-soft);font-weight:600}
+/* 空状态：一个圆标 + 主副句，比一行灰字更像"这里应该有东西" */
+.empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:56px 0}
+.empty .eico{width:46px;height:46px;border-radius:14px;background:var(--brand-soft);
+  display:flex;align-items:center;justify-content:center;font-size:22px;margin-bottom:4px}
+.empty b{font-size:14px;color:var(--text-2);font-weight:600}
+.empty span{font-size:12.5px;color:var(--dim);max-width:420px;text-align:center;line-height:1.6}
+/* 滚动条：暗色下默认的白槽太扎眼 */
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-thumb{background:var(--line);border-radius:99px;border:2px solid transparent;
+  background-clip:content-box}
+*::-webkit-scrollbar-thumb:hover{background:var(--dim);background-clip:content-box}
+*::-webkit-scrollbar-track{background:transparent}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* 进度百分比：单独一个小胶囊，扫到一半时一眼知道还剩多少 */
+.pct{display:inline-block;padding:0 7px;border-radius:99px;background:var(--brand-soft);
+  color:var(--brand);font-size:12px;font-weight:650;margin-left:2px}
+
 </style>
 </head>
 <body>
@@ -120,7 +241,7 @@ a{color:var(--brand);text-decoration:none}
       <span>版本 <b id="mVer">-</b></span>
       <span>模型 <b id="mName">加载中</b></span>
       <span>线程 <b id="mThreads">-</b></span>
-      <span>本地推理 <b>不上传</b></span>
+      <span class="offline"><i></i>离线 · 不上传</span>
     </div>
   </header>
 
@@ -135,10 +256,11 @@ a{color:var(--brand);text-decoration:none}
   <div class="panel">
     <div class="grid">
       <div class="field">
-        <label>素材目录</label>
-        <div class="rowpath">
-          <input type="text" id="root" placeholder="选择或粘贴素材目录路径">
-          <button id="btnPick" onclick="pick()">浏览…</button>
+        <label>素材目录<span id="rootCnt" class="note" style="margin-left:6px"></span></label>
+        <div class="rowpath" style="align-items:flex-start">
+          <textarea id="root" rows="2" placeholder="每行一个目录，可以放多个一起扫&#10;例：E:\视频\031&#10;　　　E:\视频\032"
+            style="resize:vertical;min-height:52px;font-family:inherit;line-height:1.5"></textarea>
+          <button id="btnPick" onclick="pkOpen()" title="勾选一个或多个子目录，可全选/反选，跨目录累积，一次加进来">选目录…</button>
         </div>
       </div>
       <div class="field">
@@ -161,6 +283,12 @@ a{color:var(--brand);text-decoration:none}
           <option value="16">固定 16 帧</option>
           <option value="30">固定 30 帧</option>
         </select>
+      </div>
+      <div class="field">
+        <label>远景小脸补救</label>
+        <label class="swline" title="整图找脸时远景里的脸会被压缩到看不见；开启后把画面切四块再各看一遍，并用人体框裁出上半身放大复查。实测同一批 54 个短视频，命中从 9 涨到 18，代价是约慢 2.5 倍。关掉就完全回到旧行为。">
+          <input type="checkbox" id="hires" checked> 开（更准，慢约 2.5 倍）
+        </label>
       </div>
       <div class="field">
         <label>识别精度</label>
@@ -198,7 +326,7 @@ a{color:var(--brand);text-decoration:none}
       <label>该类最低分（填 0 表示跟随下方全局阈值滑块）</label>
       <input type="text" id="edThr" placeholder="0.72">
       <div style="margin-top:11px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <button class="mini" onclick="saveEditor()" style="border-color:#b9d0ff;color:#1d4ed8;font-weight:600">保存</button>
+        <button class="mini" onclick="saveEditor()" style="border-color:var(--brand-line);color:var(--brand);font-weight:600">保存</button>
         <button class="mini" onclick="probeEditor()" title="拿上方所选目录里的前 8 张图，立刻看这个元素得分">试跑看分数</button>
         <button class="mini" onclick="closeEditor()">取消</button>
         <span class="note">试跑会同时把你已勾选的元素一起打分，方便看会不会互相抢分</span>
@@ -230,12 +358,22 @@ a{color:var(--brand);text-decoration:none}
     </div>
   </div>
 
-  <div class="toolbar" style="margin:0 0 12px;border:none;padding:0">
+  <div class="toolbar rtools">
+    <input type="search" id="q" placeholder="按文件名过滤…" oninput="LIMIT=200;render()"
+      title="只按文件名过滤，不区分大小写。清空即恢复全部">
     <button onclick="render()">重新筛选</button>
+    <button class="mini hidden" id="btnReset" onclick="resetFilters()"
+      title="把下面五个筛选一次性恢复默认">重置筛选</button>
     <button onclick="exportCsv()">导出 CSV 明细</button>
     <button onclick="exportHits()">按类别导出命中文件</button>
-    <label class="stat" style="display:flex;align-items:center;gap:6px;cursor:pointer">
-      <input type="checkbox" id="keepTree" style="width:auto"> 导出保留目录结构
+    <details class="expo">
+      <summary>导出选项</summary>
+      <label class="stat" title="勾上：按「类别\原目录\原结构」摆放，适合比对；不勾：每个类别下全部平铺，同名文件自动加“_原目录名”区分，并附 _导出清单.csv 记录来源">
+        <input type="checkbox" id="keepTree" style="width:auto"> 导出保留目录结构（不勾=平铺）
+      </label>
+    </details>
+    <label class="danger" id="delWrap" title="勾上后点「按类别导出」会顺手把原文件移进回收站（可还原）；任何一份复制失败就整份保留">
+      <input type="checkbox" id="delSrc" style="width:auto"> 导出后删原文件
     </label>
     <button onclick="showStats()">分组统计</button>
     <button onclick="openDir()">打开输出目录</button>
@@ -243,6 +381,12 @@ a{color:var(--brand);text-decoration:none}
       <option value="hit">只看命中</option>
       <option value="all">全部结果</option>
       <option value="top">按最高分排序</option>
+    </select>
+    <select id="sortBy" onchange="LIMIT=400;render()" title="按类别排：同一个类别的命中挨在一起，方便一类一类地看；按时长排：最短的碎片排最前" style="width:auto;padding:8px 11px">
+      <option value="score">按分数排</option>
+      <option value="cls">按类别排</option>
+      <option value="dur">按时长排</option>
+      <option value="name">按文件名排</option>
     </select>
     <select id="clsFilter" onchange="LIMIT=200;render()" title="只看某一类的命中" style="width:auto;padding:8px 11px">
       <option value="">全部类别</option>
@@ -253,13 +397,22 @@ a{color:var(--brand);text-decoration:none}
       <option value="gif">只看动图 GIF</option>
       <option value="video">只看视频</option>
     </select>
+    <select id="durFilter" onchange="LIMIT=200;render()" title="只看视频：按时长筛。选了这一项就不按命中过滤，短的两三秒多半是碎片，可直接勾出来导出" style="width:auto;padding:8px 11px">
+      <option value="">不限时长</option>
+      <option value="lt1">视频 ＜1 秒</option>
+      <option value="lt2">视频 ＜2 秒</option>
+      <option value="lt3">视频 ＜3 秒</option>
+      <option value="lt5">视频 ＜5 秒</option>
+      <option value="lt10">视频 ＜10 秒</option>
+      <option value="ge10">视频 ≥10 秒</option>
+    </select>
     <span class="stat" id="count"></span>
   </div>
 
   <div class="results" id="results"></div>
   <div class="empty" id="empty">选好目录与识别项后，点击「开始筛查」</div>
   <div class="loadmore hidden" id="loadmore">
-    <button onclick="LIMIT+=400;render()">加载更多</button>
+    <button onclick="LIMIT+=400;render();checkGone()">加载更多</button>
   </div>
 </div>
 
@@ -268,7 +421,8 @@ a{color:var(--brand);text-decoration:none}
 </div>
 
 <script>
-let RULES = [], MODEL = {}, ALL = [], TIMER = null, THRMAP = {}, DETTHR = {}, LIMIT = 200;
+let RULES = [], MODEL = {}, ALL = [], TIMER = null, THRMAP = {}, DETTHR = {}, DURTHR = {}, LIMIT = 200;
+let BRKNAME = '';   // 「损坏视频」类名，坏片靠行里的 broken 标记算命中
 let CHIPON = {};   // 记住每个识别项勾没勾（男性/女性默认关，勾了要留到下次）
 
 try { CHIPON = JSON.parse(localStorage.getItem('ms_chips') || '{}') || {}; } catch (e) { CHIPON = {}; }
@@ -282,6 +436,10 @@ let RESTORED = false, JOB = null;
 // BOOTED: meta/rules 是否就绪；SCANNING: 扫描任务是否在进行；PICKING: 目录选择框是否打开
 let BOOTED = false, SCANNING = false, PICKING = false;
 let POLL_FAIL = 0;
+// 内存保护：poll 每 800ms 拉一次全量结果，render 原来每次都重建 200 张卡片
+// 的 innerHTML，200 个缩略图反复重新请求/解码，页面跑久了直接把标签页撑崩。
+// LASTHTML=结果没变就不写 DOM；POLLN=扫描进行中每 4 次 poll 才真正重绘一次。
+let LASTHTML = '', POLLN = 0;
 // 识别项管理：CUSTOM=自建项；HIDDEN=被隐藏的内置项 id；BUILTIN=内置项清单（用于恢复）
 let CUSTOM = [], HIDDEN = [], BUILTIN = [], EDITING = null;
 
@@ -292,7 +450,13 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 function applyRules(rules){
   RULES = (rules && rules.presets) || [];
   DETTHR = {};
-  RULES.forEach(p => { if (p.detector) DETTHR[p.name] = (p.min_score_detector || 0.5); });
+  DURTHR = {};
+  BRKNAME = '';
+  RULES.forEach(p => {
+    if (p.detector === 'duration') DURTHR[p.name] = (p.max_dur || 5);
+    else if (p.detector === 'broken') BRKNAME = p.name;
+    else if (p.detector) DETTHR[p.name] = (p.min_score_detector || 0.5);
+  });
   CUSTOM = RULES.filter(p => String(p.id).startsWith('u_'));
   HIDDEN = (rules && rules.hidden) || [];
   BUILTIN = (rules && rules.builtin) || [];
@@ -302,13 +466,26 @@ function applyRules(rules){
 
 function renderChips(){
   const isCustom = p => String(p.id).startsWith('u_');
-  $('chips').innerHTML = RULES.map(p => {
+  const cards = RULES.map(p => {
     let tip;
-    if (p.detector) {
+    if (p.detector === 'duration') {
+      tip = '只按时长判：视频短于 ' + (p.max_dur || 5) + ' 秒就算命中（图片永不命中）。'
+        + '不看画面、不额外花时间——抽帧时本来就读过时长；改秒数只重算视频，不用整库重扫';
+    } else if (p.detector === 'broken') {
+      tip = '打不开、解不出画面、或只解出不到一半帧的视频都归这里。'
+        + '抽帧本来就在做，不额外花时间；完全坏掉的也会保留一条结果，方便直接筛出来清掉';
+    } else if (p.detector) {
       // 检测器类的阈值独立于全局滑块，不写清楚用户会以为滑块坏了
       if (p.detector === 'gender') {
-        tip = '用人脸性别分类器判定：先找人脸，再判男女，命中线 '
-          + (p.min_score_detector || 0.6) + '；脸太小、大角度侧脸时可能会判错';
+        tip = '用人脸性别分类器判定：先找人脸——大脸（短边 ≥ 图短边 6%）人脸分过 '
+          + (p.face_threshold || 0.75) + ' 就直接判；小脸（≥20px）除分数外还要同时检出人体'
+          + '（YOLO），否则宁可不判——这一条专挡龟壳/鱼缸/墙面字画被当成脸。'
+          + '命中线 ' + (p.min_score_detector || 0.6) + '；脸太小、大角度侧脸时仍可能判错';
+      } else if (p.detector === 'nsfw') {
+        tip = '两条证据链取最大：NudeNet 部位检测器（12MB，纯 CPU 约 10ms/帧，不需要看到脸）'
+          + '检出暴露部位、分数过 ' + (p.min_score_detector || 0.6) + ' 就算；'
+          + 'CLIP 分数过 ' + (p.min_score || 0.86) + ' 也算（泳装、湿身这类 NudeNet 报"遮挡"的它兜着）。'
+          + '不受下方全局阈值滑块影响';
       } else {
         tip = '用专用检测器判定（' + (p.detector === 'person_face' ? '人脸 YuNet + 人体 YOLO' : '人体 YOLO')
           + '），命中线 ' + (p.min_score_detector || 0.5) + '，不受下方全局阈值滑块影响';
@@ -325,10 +502,29 @@ function renderChips(){
     // default_off 的项（男性/女性）默认不勾：每次扫描都跑性别判定会拖慢，
     // 要用的人自己点一下；勾选状态记在本机浏览器里，下次打开还是上次那样
     const on = (CHIPON[p.id] !== undefined) ? CHIPON[p.id] : !p.default_off;
-    return `<div class="chip${on ? ' on' : ''}" data-id="${esc(p.id)}" data-name="${esc(p.name)}" title="${esc(tip)}"`
+    const html = `<div class="chip${on ? ' on' : ''}" data-id="${esc(p.id)}" data-name="${esc(p.name)}" title="${esc(tip)}"`
       + ` onclick="this.classList.toggle('on');rememberChips();valid()">${esc(p.name)}`
       + `<div class="chipbtns">${btns}</div></div>`;
-  }).join('');
+    return {p, html};
+  });
+  // 分组显示：11 个识别项平铺成一排时，分不清哪几个是"检测器"、哪几个是语义类。
+  // 三组各带一行小标题，勾选逻辑一点没变（还是 .chip.on + rememberChips）。
+  const GROUPS = [
+    ['画面检测', x => x.detector === 'person_face' || x.detector === 'gender'],
+    ['语义识别', x => !x.detector],
+    ['文件属性', x => x.detector === 'duration' || x.detector === 'broken'],
+  ];
+  const used = new Set(), out = [];
+  GROUPS.forEach(([label, test])=>{
+    const items = cards.filter(c => !used.has(c.p.id) && test(c.p));
+    items.forEach(c => used.add(c.p.id));
+    if (items.length) out.push(`<div class="chipsec"><em>${label}</em><div class="chips">${
+      items.map(c => c.html).join('')}</div></div>`);
+  });
+  const rest = cards.filter(c => !used.has(c.p.id));
+  if (rest.length) out.push(`<div class="chipsec"><em>其他</em><div class="chips">${
+    rest.map(c => c.html).join('')}</div></div>`);
+  $('chips').innerHTML = out.join('');
   const hw = $('hiddenWrap');
   if (HIDDEN.length){
     hw.classList.remove('hidden');
@@ -340,6 +536,7 @@ function renderChips(){
     hw.classList.add('hidden');
   }
   syncClsFilter();
+  updateChipCounts();
 }
 
 // 结果区那个"全部类别"下拉跟着识别项走：只列当前勾选的类，
@@ -445,7 +642,7 @@ async function probeEditor(){
   const ps = $('edPrompts').value.split('\n').map(s => s.trim()).filter(Boolean);
   const ng = $('edNeg').value.split('\n').map(s => s.trim()).filter(Boolean);
   if (!name || !ps.length){ $('edMsg').textContent = '先填名称和至少一条描述'; return; }
-  const root = $('root').value.trim();
+  const root = rootsOf()[0] || '';
   if (!root){ $('edMsg').textContent = '先在上方选择素材目录，再试跑'; return; }
   const others = chosen().filter(c => c.name !== name);
   const classes = [{name, prompts: ps, neg_prompts: ng, min_score: 0}].concat(others);
@@ -477,13 +674,13 @@ function renderProbe(r, name){
     const tds = cls.map(c => {
       const v = it.scores[c] || 0;
       const on = v === best && v >= 0.5;
-      return `<td style="${on ? 'font-weight:700;color:#1d4ed8' : 'color:#667085'}">${v.toFixed(2)}</td>`;
+      return `<td style="${on ? 'font-weight:700;color:var(--brand)' : 'color:var(--dim)'}">${v.toFixed(2)}</td>`;
     }).join('');
     return `<tr><td style="text-align:left">${esc(it.name)}</td>${tds}</tr>`;
   }).join('');
   $('probeOut').innerHTML = '<div style="overflow:auto;margin-top:10px">'
     + '<table style="border-collapse:collapse;font-size:12px;width:100%">'
-    + '<style>#probeOut td,#probeOut th{border:1px solid #eef0f3;padding:4px 7px;text-align:center}</style>'
+    + '<style>#probeOut td,#probeOut th{border:1px solid var(--line-2);padding:4px 7px;text-align:center}</style>'
     + head + rows + '</table></div>'
     + '<div class="note">* 是本次编辑的元素。分数达到该元素阈值（没设专属阈值就跟下方全局滑块）即算命中；样图里该元素明明出现却只有 0.3~0.5，就再补两条更具体的描述。</div>';
 }
@@ -549,23 +746,54 @@ async function boot(){
 async function tryRestore(){
   try{
     const s = await fetch('/api/status').then(r=>r.json());
-    if (s.results && s.results.length) return;          // 正在跑或有结果，不覆盖
+    if (s.results && s.results.length){
+      // 服务端已经有结果（刚扫完、或还在跑）：直接接上，别让刷新把结果清空
+      ALL = s.results;
+      if (s.thr_map && Object.keys(s.thr_map).length) THRMAP = Object.assign({}, THRMAP, s.thr_map);
+      // 多目录时 s.root 只是"2 个目录"这种标签，真正要填的是 roots 列表
+      const sr = (s.roots && s.roots.length) ? s.roots : (s.root_one ? [s.root_one] : (s.root ? [s.root] : []));
+      if (sr.length && !rootsOf().length) $('root').value = sr.join('\n');
+      updateRootCount();
+      render(); valid();
+      checkGone();
+      const running = s.phase === 'running' || s.phase === 'starting';
+      if (running){
+        SCANNING = true;
+        $('btnStart').classList.add('hidden'); $('btnStop').classList.remove('hidden');
+        poll();                                        // 刷新后继续跟进进度
+      } else {
+        RESTORED = true;
+        $('banner').classList.remove('hidden');
+        $('bannerTxt').textContent = `已恢复本次扫描结果（${s.total || ALL.length} 条，`
+          + `${sr.length > 1 ? sr.length + ' 个目录' : '目录 ' + (sr[0] || '')}）`;
+      }
+      $('empty').classList.add('hidden');
+      // 恢复了结果就别停在页首配置区——用户会以为下面的东西没了（2026-12-23 反馈）
+      requestAnimationFrame(() => $('results').scrollIntoView({block: 'start', behavior: 'smooth'}));
+      return;
+    }
     const last = await fetch('/api/last').then(r=>r.json());
     if (!last.results || !last.results.length) return;
     ALL = last.results;
     if (last.thr_map) THRMAP = Object.assign({}, THRMAP, last.thr_map);
-    if (last.root) $('root').value = last.root;
+    const lr = (last.roots && last.roots.length) ? last.roots : (last.root ? [last.root] : []);
+    if (lr.length) $('root').value = lr.join('\n');
+    updateRootCount();
     if (last.threshold) { $('thr').value = last.threshold; $('thrVal').textContent = last.threshold; }
     RESTORED = true;
     $('banner').classList.remove('hidden');
-    $('bannerTxt').textContent = `已恢复上次扫描结果（${last.time || ''}，共 ${ALL.length} 条，目录 ${last.root || ''}）`;
+    $('bannerTxt').textContent = `已恢复上次扫描结果（${last.time ? last.time + '，' : ''}共 ${ALL.length} 条，`
+      + `${lr.length > 1 ? lr.length + ' 个目录' : '目录 ' + (lr[0] || '')}）`;
     $('empty').classList.add('hidden');
     render();
+    checkGone();
     valid();
+    requestAnimationFrame(() => $('results').scrollIntoView({block: 'start', behavior: 'smooth'}));
   }catch(e){}
 }
 
 async function checkJob(){
+  if (SCANNING) return;   // 任务正在跑（页面崩过/刷新过）：断点还挂着，但不该提示"续扫"
   try{
     const j = await fetch('/api/job').then(r=>r.json());
     if (!j.exists) return;
@@ -576,14 +804,31 @@ async function checkJob(){
     $('bannerTxt').innerHTML = `发现未完成的扫描：<b>${esc(j.root||'')}</b>，`
       + `已处理 <b>${j.done||0}/${j.total||0}</b>（最后保存 ${esc(j.time||'')}）${extra}`;
     $('bannerResume').classList.remove('hidden');
+    updateRootCount();
     valid();
   }catch(e){}
 }
 
-function resumeJob(){
+async function resumeJob(){
   if (!JOB || !JOB.root){ setStat('没有可续扫的断点记录', true); return; }
-  $('root').value = JOB.root;
+  // 先看后端是不是其实还有任务在跑（页签崩溃过时常见）：有就直接接上进度，
+  // 而不是再启一次被后端以"有任务在运行"拒绝
+  try{
+    const s = await fetch('/api/status').then(r=>r.json());
+    if (s.phase === 'running' || s.phase === 'starting'){
+      SCANNING = true;
+      $('btnStart').classList.add('hidden'); $('btnStop').classList.remove('hidden');
+      $('banner').classList.add('hidden');
+      setStat('检测到扫描任务还在后台运行，已接入进度，不用重新启动');
+      poll();
+      return;
+    }
+  }catch(e){}
+  const jr = (JOB.roots && JOB.roots.length) ? JOB.roots : (JOB.root ? [JOB.root] : []);
+  if (!jr.length){ setStat('没有可续扫的断点记录', true); return; }
+  $('root').value = jr.join('\n');
   $('incr').checked = true;
+  updateRootCount();
   if (JOB.classes && JOB.classes.length){
     const want = new Set(JOB.classes);
     document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on', want.has(c.dataset.name)));
@@ -598,16 +843,150 @@ function resumeJob(){
 }
 
 function clearRestored(){
-  ALL = []; RESTORED = false;
+  ALL = []; RESTORED = false; LASTHTML = '';
   $('banner').classList.add('hidden');
   $('bannerResume').classList.add('hidden');
   $('results').innerHTML = ''; $('count').textContent = '';
   $('empty').classList.remove('hidden');
-  $('empty').textContent = '选好目录与识别项后，点击「开始筛查」';
+  emptyHTML('选好目录与识别项后，点击「开始筛查」', '可以一次加很多个子目录；结果里能按类别、类型、时长和文件名筛', '📂');
   $('loadmore').classList.add('hidden');
 }
 
-async function pick(){
+/* 空状态统一入口：图标 + 主句 + 副句，比一行灰字更像"这里该有东西" */
+function emptyHTML(main, sub, icon){
+  $('empty').innerHTML = `<div class="eico">${icon || '🔍'}</div>`
+    + `<b>${esc(main)}</b>` + (sub ? `<span>${esc(sub)}</span>` : '');
+}
+
+/* 一键回到默认筛选，省得五个下拉一个个点回去 */
+function resetFilters(){
+  $('filter').value = 'hit';
+  $('clsFilter').value = '';
+  $('typeFilter').value = '';
+  $('durFilter').value = '';
+  if ($('q')) $('q').value = '';
+  if ($('sortBy')) $('sortBy').value = 'score';
+  LIMIT = 200;
+  render();
+}
+
+/* ---------------- 目录勾选器：一次勾很多个子目录 ----------------
+   为什么不用系统弹窗：Windows 的 SHBrowseForFolder 天生只能选一个，
+   连续弹窗虽能凑多选，但视频目录下几十个子文件夹要点几十次、还每弹一次都要等。
+   这里改成网页内的列表：勾选 / 全选 / 反选 / 点进子目录，跨目录累积后一次加入。 */
+const PK = {path:'', parent:'', dirs:[], files:0, sel:new Map(), busy:false};
+
+function pkKey(p){ return String(p||'').toLowerCase().replace(/[\\/]+$/,''); }
+
+function pkShow(){ $('pickDlg').classList.add('on'); }
+
+function pkClose(){ $('pickDlg').classList.remove('on'); }
+
+async function pkOpen(){
+  const first = rootsOf()[0] || '';
+  pkShow();
+  await pkGoto(PK.path || first || '');
+}
+
+async function pkGoto(p){
+  if (PK.busy) return;
+  PK.busy = true;
+  try{
+    const r = await fetch('/api/ls?p=' + encodeURIComponent(p || '')).then(x=>x.json());
+    if (!r.ok){ setStat(r.error || '目录读不出来：' + p, true); return; }
+    PK.path = r.path || '';
+    PK.parent = r.parent || '';
+    PK.dirs = r.dirs || [];
+    PK.files = r.files || 0;
+    pkRender();
+  }catch(e){
+    setStat('列目录失败：' + ((e&&e.message)||e), true);
+  }finally{ PK.busy = false; }
+}
+
+function pkRender(){
+  const box = $('pkList');
+  box.innerHTML = '';
+  $('pkPath').value = PK.path || '';
+  if (!PK.dirs.length){
+    box.innerHTML = '<div style="padding:18px;text-align:center;color:var(--dim);font-size:13px">'
+      + (PK.path ? '这个文件夹下面没有子文件夹' : '没有可用的盘符') + '</div>';
+  }
+  PK.dirs.forEach(d=>{
+    const k = pkKey(d.path);
+    const row = document.createElement('div');
+    row.className = 'pkrow' + (PK.sel.has(k) ? ' on' : '');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = PK.sel.has(k);
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = d.name;
+    nm.title = d.path;
+    const go = document.createElement('button');
+    go.className = 'go';
+    go.textContent = '进入';
+    row.append(cb, nm, go);
+    // 勾选只管加进待选集合；点名字/空白也是勾选，点「进入」才下钻
+    cb.onclick = ev=>{ ev.stopPropagation(); pkToggle(d.path, cb.checked, row); };
+    go.onclick = ev=>{ ev.stopPropagation(); pkGoto(d.path); };
+    row.onclick = ev=>{ if (ev.target === cb) return; cb.checked = !cb.checked; pkToggle(d.path, cb.checked, row); };
+    box.appendChild(row);
+  });
+  pkNote();
+}
+
+function pkToggle(p, on, row){
+  const k = pkKey(p);
+  if (on) PK.sel.set(k, p); else PK.sel.delete(k);
+  if (row) row.classList.toggle('on', !!on);
+  pkNote();
+}
+
+function pkNote(){
+  $('pkInfo').innerHTML = (PK.path
+      ? '当前位置：<b>' + PK.path + '</b>　本层 ' + PK.files + ' 个文件、' + PK.dirs.length + ' 个子文件夹'
+      : '当前位置：<b>此电脑</b>')
+    + '　·　已勾选 <b>' + PK.sel.size + '</b> 个';
+  $('pkOk').textContent = '加入所选（' + PK.sel.size + '）';
+}
+
+function pkUp(){ pkGoto(PK.path ? (PK.parent || '') : ''); }
+
+function pkAll(on){
+  if (on){
+    PK.dirs.forEach(d=>PK.sel.set(pkKey(d.path), d.path));
+  }else{
+    PK.dirs.forEach(d=>{
+      const k = pkKey(d.path);
+      if (PK.sel.has(k)) PK.sel.delete(k); else PK.sel.set(k, d.path);
+    });
+  }
+  pkRender();
+}
+
+function pkClear(){ PK.sel.clear(); pkRender(); }
+
+function pkOK(){
+  const have = new Set(rootsOf().map(pkKey));
+  const add = [...PK.sel.values()]
+    .filter(p=>!have.has(pkKey(p)))
+    .sort((a,b)=>a.localeCompare(b, 'zh'));
+  if (!add.length){
+    setStat(PK.sel.size ? '这些目录已经在目录框里了，没有新增' : '还没有勾选任何文件夹');
+    pkClose();
+    return;
+  }
+  const cur = $('root').value.replace(/\s*$/,'');
+  $('root').value = (cur ? cur + '\n' : '') + add.join('\n');
+  PK.sel.clear();
+  updateRootCount();
+  valid();
+  setStat(`已加入 ${add.length} 个目录，共 ${rootsOf().length} 个，可以开始筛查`);
+  pkClose();
+}
+
+async function pickNative(){
   if (PICKING) { setStat('目录选择框已打开，请在桌面完成选择', true); return; }
   PICKING = true;
   const btn = $('btnPick');
@@ -615,32 +994,67 @@ async function pick(){
   btn.textContent = '选择中…';
   btn.disabled = true;
   valid();
-  setStat('已弹出目录选择窗口，请在桌面选择；若没看到窗口，可直接把路径粘贴到输入框');
-  const ctrl = new AbortController();
-  const timer = setTimeout(()=>ctrl.abort(), 40000);
+  let added = 0;
+  const have = new Set(rootsOf());
   try{
-    const resp = await fetch('/api/pick', {method:'POST', signal: ctrl.signal});
-    if (!resp.ok) throw new Error('服务返回 HTTP ' + resp.status);
-    const r = await resp.json();
-    if (r.error) throw new Error(r.error);
-    if (r.path){
-      $('root').value = r.path;
-      setStat('已选择目录：' + r.path);
-    } else {
-      setStat('未选择目录（已取消），可直接粘贴路径到输入框');
+    // 连续弹窗：选完一个接着弹，点「取消」结束。Windows 的目录框本身不支持多选，
+    // 这样连着选三个目录只多两次点击，比反复点「浏览…」顺手。
+    for (;;){
+      setStat(added
+        ? `已加 ${added} 个目录，继续选；点「取消」结束`
+        : '已弹出目录选择窗口，请在桌面选择（可以连续选多个，点「取消」结束）');
+      const ctrl = new AbortController();
+      const timer = setTimeout(()=>ctrl.abort(), 60000);
+      let r;
+      try{
+        const resp = await fetch('/api/pick', {method:'POST', signal: ctrl.signal});
+        if (!resp.ok) throw new Error('服务返回 HTTP ' + resp.status);
+        r = await resp.json();
+      } finally { clearTimeout(timer); }
+      if (r.error) throw new Error(r.error);
+      if (!r.path) break;
+      const p = r.path.trim();
+      if (!p) break;
+      const k = p.toLowerCase().replace(/[\\/]+$/,'');
+      if (have.has(k)) { setStat('这个目录已经在列表里了：' + p); continue; }
+      have.add(k);
+      const cur = $('root').value.trim();
+      $('root').value = (cur ? cur.replace(/\s*$/,'') + '\n' : '') + p;
+      added++;
+      updateRootCount();
     }
+    if (added) setStat(`已加入 ${added} 个目录，共 ${rootsOf().length} 个，可以开始筛查`);
+    else setStat('未选择目录（已取消），可直接粘贴路径到输入框');
   }catch(e){
     const msg = (e && e.name === 'AbortError')
       ? '目录选择超时，请直接把路径粘贴到输入框'
       : '目录选择失败：' + ((e&&e.message)||e) + '；请直接粘贴路径';
     setStat(msg, true);
   }finally{
-    clearTimeout(timer);
     PICKING = false;
     btn.textContent = oldText;
     btn.disabled = false;
+    updateRootCount();
     valid();
   }
+}
+
+/* 文本框里的多行/分号/竖线都算分隔符，和后台 roots_of() 保持一致 */
+function rootsOf(){
+  const raw = ($('root').value || '');
+  const out = [];
+  raw.split(/[\r\n;|]+/).forEach(s=>{
+    s = s.trim().replace(/^["']|["']$/g,'').trim();
+    if (!s) return;
+    if (!out.some(x=>x.toLowerCase().replace(/[\\/]+$/,'') === s.toLowerCase().replace(/[\\/]+$/,''))) out.push(s);
+  });
+  return out;
+}
+
+function updateRootCount(){
+  const n = rootsOf().length;
+  const el = $('rootCnt');
+  if (el) el.textContent = n > 1 ? `共 ${n} 个目录，一起扫` : '';
 }
 
 function chosen(){
@@ -649,7 +1063,8 @@ function chosen(){
     .map(p=>({name:p.name, prompts:p.prompts, min_score:p.min_score||0,
               neg_prompts:p.neg_prompts||[],
               detector:p.detector||'', min_score_detector:p.min_score_detector||0,
-              face_threshold:p.face_threshold||0, gender:p.gender||''}));
+              face_threshold:p.face_threshold||0, gender:p.gender||'',
+              max_dur:p.max_dur||0}));
   const txt = $('custom').value.trim();
   if (txt) {
     txt.split('\n').forEach(line=>{
@@ -667,26 +1082,27 @@ function chosen(){
 }
 
 function valid(){
-  const ok = !!$('root').value.trim() && chosen().length>0 && !SCANNING && !PICKING;
+  const ok = rootsOf().length>0 && chosen().length>0 && !SCANNING && !PICKING;
   $('btnStart').disabled = !ok;
   return ok;
 }
 
 async function start(){
   if (SCANNING) { setStat('已有任务在运行，请等待完成或点击停止', true); return; }
-  const root = $('root').value.trim();
-  if (!root) { setStat('请先选择或粘贴素材目录', true); return; }
+  const roots = rootsOf();
+  if (!roots.length) { setStat('请先选择或粘贴素材目录', true); return; }
   const classes = chosen();
   if (!classes.length){
     setStat(BOOTED ? '请至少选择一个识别项' : '正在初始化识别项，请稍候再试', true);
     return;
   }
   const body = {
-    root: root,
+    roots: roots,
     mode: $('mode').value,
     max_files: +$('maxFiles').value || 0,
     frames: +$('frames').value || 0,
     tiles: +$('tiles').value || 0,
+    hires: $('hires').checked,
     model: $('model').value || 'fast',
     incremental: $('incr').checked,
     threshold: +$('thr').value,
@@ -694,7 +1110,7 @@ async function start(){
   };
   SCANNING = true;
   POLL_FAIL = 0;
-  ALL = []; LIMIT = 200; render();
+  ALL = []; LIMIT = 200; LASTHTML = ''; render();
   $('banner').classList.add('hidden');
   $('btnStart').classList.add('hidden'); $('btnStop').classList.remove('hidden');
   $('empty').classList.add('hidden');
@@ -729,12 +1145,16 @@ function poll(){
       const tail = (savedAgo >= 0 ? ` · 断点已存 ${savedAgo}s 前` : '')
         + (s.resumed ? ` · 复用 ${s.resumed}` : '')
         + (s.retried ? ` · 重试成功 ${s.retried}` : '');
-      $('stat').innerHTML = `<b>${s.done}/${s.total||'?'}</b> · 命中 <b>${countHits()}</b>`
+      $('stat').innerHTML = `<b>${s.done}/${s.total||'?'}</b>`
+        + (s.total ? ` <span class="pct">${pct.toFixed(0)}%</span>` : '')
+        + ` · 命中 <b id="statHit">${countHits()}</b>`
         + ` · ${(s.speed||0).toFixed(1)}/s · ${esc(s.msg||'')}${tail}`;
-      render();
+      render(s.phase);
       if (['done','error','stopped'].includes(s.phase)) {
         resetBtns(); $('prog').value = 100;
-        if (s.phase === 'stopped' && s.done < s.total) setTimeout(checkJob, 300);
+        // 中断/停止且没跑完：把断点横幅亮出来（后端已保存可续的断点）
+        if ((s.phase === 'stopped' || s.phase === 'error') && s.done < s.total) setTimeout(checkJob, 300);
+        checkGone();       // 扫完对一遍存在性：手动删过的卡片标"已删除"
       }
       else poll();
     }catch(e){
@@ -756,6 +1176,26 @@ function resetBtns(){
   $('btnStop').classList.add('hidden');
   valid();
 }
+
+// 原件存在性检查：手动删过的文件（定位→删除），对应卡片变白标"已删除"，
+// 和视频那边的体验对齐。只查当前显示的这批，不重。结果缓存在 ALL 行上。
+let GONE_CHECKED = 0;
+async function checkGone(){
+  const list = window.__list || [];
+  if (!list.length) return;
+  try{
+    const r = await fetch('/api/exists',{method:'POST',headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({paths: list.map(x=>x.path)})}).then(x=>x.json());
+    const miss = new Set(r.missing || []);
+    if (!miss.size) return;
+    let ch = false;
+    ALL.forEach(x=>{ if (miss.has(x.path) && !x.gone){ x.gone = true; ch = true; } });
+    if (ch) render();
+  }catch(e){}
+}
+// 边看边删是常态：空闲时每 15 秒对一遍存在性（只查当前显示的 ≤200 条，
+// 一次 POST 几毫秒），删掉的卡片半分钟内自动变白，不用手动刷新
+setInterval(()=>{ if (!SCANNING && ALL.length) checkGone(); }, 15000);
 function stop(){
   fetch('/api/stop',{method:'POST'})
     .then(()=>{ if (SCANNING) setStat('已发送停止指令，正在收尾…'); })
@@ -764,11 +1204,29 @@ function stop(){
 
 const thrNow = () => +$('thr').value;
 const effThr = n => (DETTHR[n] != null) ? DETTHR[n] : Math.max(thrNow(), THRMAP[n] || 0);
-const hitsOf = r => Object.entries(r.scores).filter(([k,v])=>v>=effThr(k)).map(([k])=>k);
+// 短视频类不写进 scores（它没有分数，写进去会把"最高分"排序带歪），
+// 这里按时长单独补一条命中，界面、筛选、复制都和别的类走同一套
+function hitsOf(r){
+  const out = Object.entries(r.scores||{}).filter(([k,v])=>v>=effThr(k)).map(([k])=>k);
+  if (r.type === 'video' && r.dur > 0){
+    for (const [n, mx] of Object.entries(DURTHR)){
+      if (r.dur < mx && !out.includes(n)) out.push(n);
+    }
+  }
+  if (r.broken && BRKNAME && !out.includes(BRKNAME)) out.push(BRKNAME);
+  return out;
+}
 function countHits(){ return ALL.filter(r=>hitsOf(r).length).length; }
 
 const base = p => String(p).split(/[\\/]/).pop();
 const extOf = p => (String(p).match(/\.([A-Za-z0-9]+)$/) || [, ''])[1].toLowerCase();
+// 卡片上的体积：不足 1MB 用 KB，别让一堆 0.0 MB 占着地方看不出来差
+function fmtSize(n){
+  if (!n || n < 0) return '';
+  if (n < 1048576) return Math.max(1, Math.round(n/1024)) + ' KB';
+  if (n < 1073741824) return (n/1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
+  return (n/1073741824).toFixed(2) + ' GB';
+}
 // 动图和静态图要分开看：人物类实测有一大半命中的是微信表情包 GIF，
 // 想挑真人照片时这些会把列表刷满，所以单独给一个筛选项。
 function kindOf(r){
@@ -776,51 +1234,155 @@ function kindOf(r){
   return extOf(r.path) === 'gif' ? 'gif' : 'still';
 }
 
-function render(){
+function render(phase){
+  const live = phase === 'running' || phase === 'starting';
+  POLLN++;
   if (!ALL.length){
     $('count').textContent=''; $('loadmore').classList.add('hidden');
+    updateChipCounts();
+    const sh0 = $('statHit'); if (sh0) sh0.textContent = '0';
+    if (LASTHTML){ $('results').innerHTML=''; LASTHTML=''; }
     return;
   }
   const f = $('filter').value;
   syncClsFilter();
   const cf = $('clsFilter').value;
   const tf = $('typeFilter').value;
+  const df = $('durFilter').value;
+  const q = ($('q') && $('q').value || '').trim().toLowerCase();
+  const sb = ($('sortBy') && $('sortBy').value) || 'score';
   let list = ALL.map(r=>({...r, _hits: hitsOf(r)}));
-  if (f === 'hit') list = list.filter(r=>r._hits.length);
-  if (cf) list = list.filter(r=>r._hits.includes(cf));
-  if (tf) list = list.filter(r=>kindOf(r) === tf);
-  list.sort((a,b)=>b.top_score-a.top_score);
+  let grouped = false;
+  if (df){
+    // 选了时长就只看视频，且不按命中过滤：三四秒的碎片大多本来就不属于任何类别
+    const lt = df === 'ge10' ? 0 : parseFloat(df.slice(2));
+    list = list.filter(r=>{
+      if (r.type !== 'video' || !(r.dur > 0)) return false;
+      return df === 'ge10' ? r.dur >= 10 : r.dur < lt;
+    });
+    list.sort((a,b)=>a.dur-b.dur);        // 最短的排最前，一眼看到最没用的
+  } else {
+    if (f === 'hit') list = list.filter(r=>r._hits.length);
+    if (cf) list = list.filter(r=>r._hits.includes(cf));
+    if (tf) list = list.filter(r=>kindOf(r) === tf);
+    if (sb === 'dur'){
+      list.sort((a,b)=>(a.dur>0?a.dur:1e9)-(b.dur>0?b.dur:1e9) || b.top_score-a.top_score);
+    } else if (sb === 'name'){
+      list.sort((a,b)=>base(a.path).localeCompare(base(b.path), 'zh-CN'));
+    } else if (sb === 'cls'){
+      // 一个文件可能同时命中好几类，按"类别顺序里最先命中的那个"归组，只看一遍不漏
+      const ord = {};
+      RULES.forEach((p, i)=>{ ord[p.name] = i; });
+      list.sort((a,b)=>{
+        const ca = grpKey(a, ord), cb = grpKey(b, ord);
+        return (ord[ca] ?? 998) - (ord[cb] ?? 998)
+            || ca.localeCompare(cb, 'zh-CN')
+            || b.top_score - a.top_score;
+      });
+      grouped = true;
+    } else {
+      list.sort((a,b)=>b.top_score-a.top_score);
+    }
+  }
+  if (q) list = list.filter(r=>base(r.path).toLowerCase().includes(q));
   const total = list.length;
   const shown = list.slice(0, LIMIT);
   const parts = [`显示 ${shown.length} / 共 ${total} 条`, `命中 ${countHits()} 个`];
-  if (cf || tf) parts.push('（已按条件筛选）');
+  if (df){
+    const sum = list.reduce((s,r)=>s+(r.size||0), 0);
+    parts.pop();
+    parts.push(`合计 ${(sum/1048576).toFixed(1)} MB`);
+  }
+  if (grouped){
+    const kinds = new Set(list.map(r=>grpKey(r, {})));
+    parts.push(`分 ${kinds.size} 类`);
+  }
+  if (cf || tf || df) parts.push('（已按条件筛选）');
+  if (q) parts.push(`（文件名含「${q}」）`);
   $('count').textContent = parts.join(' · ');
+  $('btnReset').classList.toggle('hidden', !(cf || tf || df || q || f !== 'hit'));
   $('empty').classList.toggle('hidden', total>0);
   if (!total){
-    $('empty').textContent = (cf || tf)
-      ? '这个筛选条件下没有结果，换一个类别或类型试试'
-      : '当前阈值下没有命中的素材，可调低阈值再试';
+    if (q) emptyHTML('没有文件名含这个关键词的结果', '换个关键词，或者点「重置筛选」回到全部', '🔎');
+    else if (cf || tf || df) emptyHTML('这个筛选条件下没有结果', '换一个类别、类型或时长试试', '🧹');
+    else emptyHTML('当前阈值下没有命中的素材', '可以调低阈值，或在识别项里多勾几类再扫', '🔍');
   }
   $('loadmore').classList.toggle('hidden', total <= LIMIT);
-  $('results').innerHTML = shown.map((r,i)=>{
-    const hit = r._hits.length>0;
-    const p = Math.round(r.top_score*100);
-    const lb = hit ? r._hits.slice(0,2).join(' / ') : r.top;
-    const whyTip = Object.entries(r.why||{}).map(([k,v])=>k+'：'+v[0]).join('\n');
-    return `<div class="card ${hit?'hit':''}" onclick="detail(${i})">
-      ${hit?'<div class="pill">命中</div>':''}
-      ${r.type==='video'?'<div class="pill v" style="left:auto;right:8px">视频</div>'
-        :(kindOf(r)==='gif'?'<div class="pill v" style="left:auto;right:8px">动图</div>':'')}
-      <img class="thumb" loading="lazy" src="/thumb?p=${encodeURIComponent(r.path)}">
-      <div class="body">
-        <div class="nm" title="${esc(r.path)}">${esc(base(r.path))}</div>
-        <div class="sc"><div class="bar"><i style="width:${p}%"></i></div><span class="stat">${r.top_score.toFixed(2)}</span></div>
-        <div class="nm" title="${esc(whyTip||'')}" style="color:${hit?'#b42318':'#667085'};margin-top:4px">${esc(lb)}</div>
-      </div>
-      ${r.type==='video'&&r.time!=null?`<div class="foot">${r.time}s</div>`:''}
-    </div>`;
-  }).join('');
+
+  const html = [];
+  let lastKey = null;
+  shown.forEach((r, i)=>{
+    if (grouped){
+      const k = grpKey(r, {});
+      if (k !== lastKey){
+        lastKey = k;
+        const sub = list.filter(x=>grpKey(x, {}) === k);
+        const mb = sub.reduce((s,x)=>s+(x.size||0), 0) / 1048576;
+        html.push(`<div class="grph">${esc(k)}<em>${sub.length} 个 · ${mb.toFixed(1)} MB</em><i></i></div>`);
+      }
+    }
+    html.push(cardHTML(r, i));
+  });
+  // 内存保护核心：只有真的变了才碰 DOM；扫描进行中每 4 次 poll（约 3.2s）
+  // 才重绘一次。结束/静止状态仍然变化即重绘，滑阈值不会有延迟感。
+  const htmlStr = html.join('');
+  if (htmlStr !== LASTHTML && (!live || POLLN % 4 === 0)){
+    $('results').innerHTML = htmlStr;
+    LASTHTML = htmlStr;
+  }
   window.__list = shown;
+  updateChipCounts();
+  // 调了阈值/筛选后，顶部"命中 N"要跟着结果区一起变，否则两处数字打架
+  const sh = $('statHit');
+  if (sh) sh.textContent = countHits();
+}
+
+/* 把每类的命中数标在识别项上：扫完先看这排数字，就知道哪类值得点进去 */
+function updateChipCounts(){
+  const m = {};
+  (ALL || []).forEach(r => { (hitsOf(r) || []).forEach(n => { m[n] = (m[n] || 0) + 1; }); });
+  document.querySelectorAll('#chips .chip').forEach(el => {
+    const n = m[el.dataset.name] || 0;
+    let i = el.querySelector('.cnt');
+    if (!i){
+      i = document.createElement('i');
+      i.className = 'cnt';
+      const btns = el.querySelector('.chipbtns');
+      el.insertBefore(i, btns || null);
+    }
+    i.textContent = n ? String(n) : '';
+    el.classList.toggle('has-hit', n > 0);
+  });
+}
+
+/* 分组键：命中的第一类；没命中就归到"未命中" */
+function grpKey(r, ord){
+  const hs = r._hits || [];
+  if (!hs.length) return '未命中';
+  if (!ord || !Object.keys(ord).length) return hs[0];
+  return hs.slice().sort((a,b)=>(ord[a]??998)-(ord[b]??998))[0];
+}
+
+function cardHTML(r, i){
+  const hit = r._hits.length>0 && !r.gone;  const p = Math.round(r.top_score*100);
+  const sz = fmtSize(r.size);
+  const lb = hit ? r._hits.slice(0,2).join(' / ') : r.top;
+  const whyTip = Object.entries(r.why||{}).map(([k,v])=>k+'：'+v[0]).join('\n');
+  return `<div class="card ${hit?'hit':''} ${r.gone?'gone':''}" onclick="detail(${i})">
+    ${r.gone?'<div class="pill gone" title="这个文件已经不在磁盘上了（可能被你手动删除）">已删除</div>':(hit?'<div class="pill">命中</div>':'')}
+    ${r.broken?'<div class="pill v" style="left:auto;right:8px;background:var(--hit)">损坏</div>'
+      :(r.type==='video'?'<div class="pill v" style="left:auto;right:8px">视频</div>'
+      :(kindOf(r)==='gif'?'<div class="pill v" style="left:auto;right:8px">动图</div>':''))}
+    <img class="thumb" loading="lazy" src="/thumb?p=${encodeURIComponent(r.path)}" onerror="this.style.opacity=.12">
+    <div class="body">
+      <div class="nm" title="${esc(r.path)}">${esc(base(r.path))}</div>
+      <div class="sc"><div class="bar"><i style="width:${p}%"></i></div><span class="stat">${r.top_score.toFixed(2)}</span></div>
+      <div class="nm" title="${esc(whyTip||'')}" style="color:${hit?'var(--hit)':'var(--dim)'};margin-top:4px">${esc(lb)}</div>
+      <div class="sub"><span>${sz}</span><button class="locbtn" title="在资源管理器里定位这个文件"
+        onclick="event.stopPropagation();revealAt(${i})">定位</button></div>
+    </div>
+    ${r.type==='video' ? `<div class="foot" title="${r.time!=null?('首次命中在 '+r.time+'s'):''}">${r.dur>0?(r.dur+'s'):'时长?'}</div>` : ''}
+  </div>`;
 }
 
 function detail(i){
@@ -831,13 +1393,13 @@ function detail(i){
     .map(([k,v])=>{
       const w = why[k];
       const sub = w ? `<div class="note" style="margin:0;font-size:12px">因为「${esc(w[0])}」</div>` : '';
-      return `<tr><td>${esc(k)}${sub}</td><td style="color:${v>=effThr(k)?'#d92d20':'#667085'};white-space:nowrap">${v.toFixed(3)}</td></tr>`;
+      return `<tr><td>${esc(k)}${sub}</td><td style="color:${v>=effThr(k)?'var(--hit)':'var(--dim)'};white-space:nowrap">${v.toFixed(3)}</td></tr>`;
     }).join('');
   const isVideo = r.type === 'video';
   const times = (r.hit_times && r.hit_times.length) ? r.hit_times : (r.time!=null?[r.time]:[]);
-  const extra = isVideo
-    ? ` · 命中帧 ${r.hit_frames||0}/${r.frames||0}`
-    : '';
+  const extra = (isVideo
+    ? ` · 时长 ${r.dur>0?(r.dur+' 秒'):'未知'} · 命中帧 ${r.hit_frames||0}/${r.frames||0}`
+    : '') + (r.broken ? ' · <b style="color:var(--hit)">损坏</b>' : '');
   const media = isVideo
     ? `<video id="vplay" controls preload="metadata" playsinline
          src="/api/video?p=${encodeURIComponent(r.path)}"
@@ -883,6 +1445,15 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowRight'){ e.preventDefault(); stepDet(1); }
   else if (e.key === 'Escape'){ closeDet(); }
 });
+// 按 / 直接跳到文件名搜索框（不打断正在输入的框）
+document.addEventListener('keydown', e => {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target || {};
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
+  if ($('det').classList.contains('on') || PICKING) return;
+  e.preventDefault();
+  if ($('q')){ $('q').focus(); $('q').select(); }
+});
 function seekTo(t){
   const v = $('vplay');
   if (!v) return;
@@ -908,10 +1479,15 @@ function groupOf(path, root){
 
 function showStats(){
   if (!ALL.length){ alert('还没有结果'); return; }
-  const root = $('root').value.trim();
+  const roots = rootsOf();
   const map = new Map();
   ALL.forEach(r=>{
-    const g = groupOf(r.path, root);
+    // 多目录时先认出这个文件属于哪个根，再按它下面的一级文件夹分组
+    const low = String(r.path).toLowerCase();
+    const ow = roots.filter(x=>low.startsWith(String(x).replace(/[\\/]+$/,'').toLowerCase()))
+                    .sort((a,b)=>b.length-a.length)[0] || roots[0] || '';
+    let g = groupOf(r.path, ow);
+    if (roots.length > 1) g = (String(ow).split(/[\\/]/).pop() || ow) + ' / ' + g;
     let o = map.get(g);
     if (!o){ o = {g, n:0, hit:0, cls:{}, bytes:0, vids:0}; map.set(g, o); }
     o.n++; o.bytes += r.size || 0;
@@ -932,17 +1508,17 @@ function showStats(){
       <td style="text-align:left;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
           title="${esc(o.g)}">${esc(o.g)}</td>
       <td>${o.n}</td>
-      <td style="color:${o.hit?'#d92d20':'#667085'}">${o.hit}</td>
+      <td style="color:${o.hit?'var(--hit)':'var(--dim)'}">${o.hit}</td>
       <td>${rate}%</td>
-      <td style="text-align:left;color:#667085;font-weight:400">${cls}</td>
-      <td style="color:#667085;font-weight:400">${mb(o.bytes)}</td>
+      <td style="text-align:left;color:var(--dim);font-weight:400">${cls}</td>
+      <td style="color:var(--dim);font-weight:400">${mb(o.bytes)}</td>
     </tr>`;
   }).join('');
   $('detBox').innerHTML = `
     <h3>分组统计（按素材目录下一级文件夹）</h3>
-    <div class="p">共 ${list.length} 组 · ${tot.n} 个文件 · 命中 ${tot.hit} 个 · 目录 ${esc(root||'未指定')}</div>
+    <div class="p">共 ${list.length} 组 · ${tot.n} 个文件 · 命中 ${tot.hit} 个 · 目录 ${esc(roots.length>1 ? roots.length+' 个目录' : (roots[0]||'未指定'))}</div>
     <table>
-      <tr style="color:#667085;font-size:12px">
+      <tr style="color:var(--dim);font-size:12px">
         <td style="text-align:left">分组</td><td>文件</td><td>命中</td><td>命中率</td>
         <td style="text-align:left">主要类别</td><td style="text-align:right">体积</td>
       </tr>
@@ -956,18 +1532,55 @@ function showStats(){
 }
 function exportCsv(){
   if(!ALL.length){ alert('还没有结果'); return; }
-  location.href = '/api/csv?thr=' + thrNow() + '&root=' + encodeURIComponent($('root').value.trim());
+  const rs = rootsOf();
+  // 多目录时别把单个 root 传给后台，让它按上次扫描的目录集合算相对路径
+  const q = '/api/csv?thr=' + thrNow() + (rs.length === 1 ? '&root=' + encodeURIComponent(rs[0]) : '');
+  location.href = q;
 }
 async function exportHits(){
-  if(!countHits()){ alert('当前阈值下没有命中的素材'); return; }
+  // 选了时长筛选就按"短于 N 秒的视频"导出（不看类别）；否则按当前命中的类别
+  const df = $('durFilter').value;
+  const below = (df && df !== 'ge10') ? parseFloat(df.slice(2)) : 0;
+  if (!below && !countHits()){ alert('当前阈值下没有命中的素材'); return; }
+  const wipe = !!($('delSrc') && $('delSrc').checked);
+  if (wipe){
+    // 删原件是不可撤销的：先把要删什么说清楚，再让人确认一次
+    const n = ALL.length ? new Set(ALL.filter(r=>hitsOf(r).length || (r.type==='video' && r.dur>0 && below && r.dur<below)).map(r=>r.path)).size : 0;
+    const ok = confirm('导出后删原文件？\n\n'
+      + '· 复制完会把这些原文件移进「回收站」，删错了可以右键还原\n'
+      + '· 只处理复制成功的文件，任何一份没复制成功就整份保留\n'
+      + `· 本次涉及约 ${n} 个文件，命中多个类别的会各存一份到对应类别\n`
+      + '· 素材里因此变空的子文件夹也会被收掉（不动素材根目录本身）\n\n'
+      + '确认请点「确定」；只想先复制、回头自己清，请点「取消」');
+    if (!ok) return;
+  }
   const r = await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({classes: [], threshold: thrNow(), thr_map: THRMAP,
+    body: JSON.stringify({classes: [], threshold: thrNow(), thr_map: THRMAP, dur_below: below,
+                          delete_src: wipe,
                           keep_tree: !!($('keepTree') && $('keepTree').checked)})}).then(r=>r.json());
-  if (r.ok) alert(`已按类别复制 ${r.copied} 个文件到：\n${r.dir}`+(r.fail?`\n（${r.fail} 个复制失败，可能被占用）`:'')); 
-  else alert(r.msg||'导出失败');
+  if (r.ok){
+    let msg = `已按类别复制 ${r.copied} 份，涉及 ${r.files || r.copied} 个文件\n（命中多个类别的文件会在每个类别下各存一份）\n${r.dir}`;
+    if (r.dedup) msg += `\n（同类别下去重 ${r.dedup} 份：同样的内容只保留一份，不重复复制）`;
+    if (r.local) msg += `\n（跨类别同内容 ${r.local} 份直接从导出盘复制，素材盘少读一遍）`;
+    if (r.fail) msg += `\n（${r.fail} 份复制失败，可能被占用）`;
+    if (wipe){
+      msg += `\n\n已把 ${r.removed || 0} 个原文件移入回收站`
+        + (r.remove_fail ? `，${r.remove_fail} 个没删掉（可能被占用，已保留）` : '')
+        + '\n清空回收站才会真正释放磁盘空间。';
+      render();       // 原件没了，列表里这些缩略图也该失效
+    }
+    alert(msg);
+  } else alert(r.msg||'导出失败');
 }
 document.addEventListener('DOMContentLoaded', boot);
-$('root') && $('root').addEventListener('input', valid);
+$('root') && $('root').addEventListener('input', ()=>{ updateRootCount(); valid(); });
+// 目录勾选器：路径框回车跳转、ESC 关掉弹窗
+$('pkPath') && $('pkPath').addEventListener('keydown', e=>{
+  if (e.key === 'Enter'){ e.preventDefault(); pkGoto($('pkPath').value.trim()); }
+});
+document.addEventListener('keydown', e=>{
+  if (e.key === 'Escape' && $('pickDlg') && $('pickDlg').classList.contains('on')) pkClose();
+});
 // 自定义识别项变化也要即时反映到"开始筛查"按钮状态（原先只靠点 chip 触发，易漏）
 $('custom') && $('custom').addEventListener('input', valid);
 // 兜底：任何未捕获的异步失败都必须可见，不允许静默
@@ -975,5 +1588,30 @@ window.addEventListener('unhandledrejection', e=>{
   if (!SCANNING) setStat('异步操作失败：' + ((e.reason&&e.reason.message)||e.reason||'未知错误'), true);
 });
 </script>
+<div class="det" id="pickDlg">
+  <div class="box" style="max-width:760px">
+    <h3>选择要筛查的素材目录</h3>
+    <div class="p">勾选一个或多个文件夹（可以一路点进子目录继续勾），选好的会一次加进目录框；也可以跨目录累积。</div>
+    <div class="pkbar">
+      <input type="text" id="pkPath" placeholder="粘贴或输入路径，回车跳转">
+      <button class="mini" onclick="pkUp()" title="回到上一级">↑ 上一级</button>
+      <button class="mini" onclick="pkGoto('')" title="回到盘符列表">此电脑</button>
+    </div>
+    <div class="pkbar">
+      <button class="mini" onclick="pkAll(true)">全选本层</button>
+      <button class="mini" onclick="pkAll(false)">反选</button>
+      <button class="mini" onclick="pkClear()">清空已勾选</button>
+      <span class="note" style="margin:0 0 0 auto">点行尾「进入」可以看它里面的子目录</span>
+    </div>
+    <div class="pklist" id="pkList"></div>
+    <div class="pknow" id="pkInfo" style="margin-top:10px"></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:16px">
+      <button class="mini" onclick="pickNative()" title="用 Windows 自带的选择框，一次一个">系统弹窗选</button>
+      <span style="flex:1"></span>
+      <button onclick="pkClose()">取消</button>
+      <button class="primary" id="pkOk" onclick="pkOK()">加入所选（0）</button>
+    </div>
+  </div>
+</div>
 </body>
 </html>

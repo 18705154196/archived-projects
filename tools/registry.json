@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-18",
+  "updated_at": "2026-12-20",
   "owner": "archive-maintainer",
   "repo": "archived-projects-backup",
   "site_url": "archived-project-skills-05522.app.workbuddy.host",
@@ -709,15 +709,15 @@
       "public_depends": "需 Python 3 与现代浏览器。",
       "public_notes": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
       "sources": [],
-      "readme_extra": "v1.9.3：新增人脸性别识别（女性/男性），人物人脸线 0.75",
+      "readme_extra": "v1.18.1：修 _rss_mb x64 失效（日志内存 0MB 是假的）、新增 _wait_mem 内存背压（可用<700MB 暂停等待，防整机饿死/核显崩桌面）、恢复结果后自动滚到结果区",
       "added_at": "2026-12-14",
       "status": "archived",
       "source_files": 11,
-      "refreshed_at": "2026-12-17"
+      "refreshed_at": "2026-12-22"
     },
     {
       "slug": "info-extractor",
-      "name": "重要信息提取器 v2.12（原 媒体归集台 MediaHub）",
+      "name": "重要信息提取器 v2.17（原 媒体归集台 MediaHub）",
       "category": "媒体",
       "purpose": "纯本地离线的旧手机/旧电脑历史文件提取与格式化前核查工具：按魔数判型、微信 .dat 三分支解密、压缩包密码本试解、三级去重落盘、分类分卷与等式闭合报告；带本地 Web 面板与 CLI 双入口，全程离线不上传。",
       "purpose_detail": "纯本地离线的旧手机/旧电脑历史文件提取与格式化前核查工具：按魔数判型、微信 .dat 三分支解密、压缩包密码本试解、三级去重落盘、分类分卷与等式闭合报告；带本地 Web 面板与 CLI 双入口，全程离线不上传。",
@@ -728,8 +728,7 @@
         "PyYAML/Numpy/Pillow"
       ],
       "archive_files": [
-        "重要信息提取器_便携版_v2.12.zip",
-        "重要信息提取器_源码_v2.12.zip"
+        "重要信息提取器_源码_v2.17.zip"
       ],
       "archive_bytes": 73955276,
       "archive_size": "便携版 67.5MB + 源码 3.0MB",
@@ -739,21 +738,17 @@
       "notes": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
       "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
       "public_features": [
-        "按文件魔数判型（扩展名仅兜底），避免按后缀误判",
-        "微信 .dat V0/V1/V2 三分支硬分流，V2 无 key 原样归档不暴力猜",
-        "压缩包密码本试解 + 防 Zip Slip / 防炸弹 + 内层递归上限",
-        "三级去重（size→头尾 64K→sha256）+ 硬链/复制/剪切三闸",
-        "分类分卷 + 等式闭合报告，未处理项不为零才允许格式化",
-        "本地 Web 面板 + CLI 双入口，127.0.0.1 + 随机 token，无外网请求"
+        "纯本地离线的旧手机/旧电脑历史文件提取与格式化前核查工具：按魔数判型、微信 .dat 三分支解密、压缩包密码本试解、三级去重落盘、分类分卷与等式闭合报告；带本地 Web 面板与 CLI 双入口，全程离线不上传。"
       ],
       "public_layout": "便携版 exe + _internal 运行时 + bin 工具（ffmpeg/7z/adb）+ 配置 + docs。源码 zip：core/ 为核心模块，tests/ 为 QA 套件，docs/ 为 PRD/DESIGN/实测报告，tools/ 为一次性辅助脚本，selftest.py 一键自检。",
       "public_depends": "便携版自带 ffmpeg / 7z / adb 与运行时，离线可用；源码运行需 Python 3.13 + PyYAML + Pillow + Numpy，压缩包展开依赖 7z。",
       "public_notes": "v2.9 起提供按画面内容筛查的 JSONL 契约（外部模型，主程序不依赖）；归档快照已对文档/脚本中的本机绝对路径做占位符脱敏，代码逻辑未改。",
       "sources": [],
-      "readme_extra": "归档附带审查发现：①源码 zip 内使用说明.txt 停在 v2.9，已同步为 v2.12 版；②selftest.py 有 1 条断言仍按 v2.9 口径（txt 应判文档其他），与 v2.12 分类规则（.txt→文档）不同步；③config.yaml 的 archive.extract=false 与代码默认 True 相反，QA 中 test_archive 等 4 个套件因此失败。以上均不修正实现，仅作归档注记。",
+      "readme_extra": "v2.17 修复文件名结尾带点/空格漏提取；历史 v2.13–v2.16：审查问题修复、批量来源目录、暂停修复与未完成下载拦截、展开压缩包与配置统一。",
       "added_at": "2026-12-14",
       "status": "archived",
-      "source_files": 68
+      "source_files": 72,
+      "refreshed_at": "2026-12-23"
     },
     {
       "slug": "video-merger",
@@ -795,6 +790,49 @@
       "added_at": "2026-12-18",
       "status": "archived",
       "source_files": 4
+    },
+    {
+      "slug": "video-cache",
+      "name": "多线程视频缓存工具 v4.1",
+      "category": "下载与网络",
+      "purpose": "把视频直链、HLS(m3u8) 分片与常见播放页解析出的地址，用多线程并发缓存为本地 MP4 的离线小工具，支持断点续传与连续缓存。",
+      "purpose_detail": "把视频直链、HLS(m3u8) 分片与常见播放页解析出的地址，用多线程并发缓存为本地 MP4 的离线小工具，支持断点续传与连续缓存。",
+      "tech": [
+        "Python 3.13",
+        "标准库",
+        "aria2c",
+        "FFmpeg",
+        "yt-dlp"
+      ],
+      "archive_files": [
+        "多线程视频缓存-v4.1-20261220.zip（源码 + 使用说明 + 桌面入口示例）"
+      ],
+      "archive_bytes": 19752,
+      "archive_size": "约 19.3 KB",
+      "archive_label": "约 19.3 KB",
+      "launch": "运行 python video_cache.py（或把地址作为命令行参数传入），粘贴视频直链 / m3u8 / 播放页地址，按提示输入文件名即可；原机另配桌面快捷入口。",
+      "depends": "Python 3.13（仅标准库即可运行）；aria2c 作为多线程下载引擎；FFmpeg 与 ffprobe 用于 TS→MP4 无损转封装及时长校验；yt-dlp 用于站点兜底解析；云解析类播放页需配套的 js 解密脚本与浏览器环境。",
+      "notes": "最终版 v4.1（2026-12-20）。核心：按任务独立目录真断点续传（只补缺失分片、多轮重试、全量校验通过才原子生成成品）；同名成品先问保留或重下，旧件先备份、失败自动还原；DASH 分离流改由 yt-dlp 合并下载；试看片段按时长对比标记「部分完成」；文件名非法字符清洗；启动提示遗留任务。",
+      "missing": "可执行文件与运行时未公开，完整包仍在本机归档目录；本站只提供项目说明，不提供下载。",
+      "public_features": [
+        "自动识别四类地址：视频直链、HLS(m3u8) 直链、常见 CMS 播放页、其它站点（yt-dlp 兜底）",
+        "m3u8 自动展开主播放列表并选最高码率；分片并发下载、按序拼接，FFmpeg 无损转封装为 MP4",
+        "按任务分目录保存分片，真正断点续传：重跑只补缺失分片，多轮自动重试，校验全过才原子生成成品",
+        "同名完整成品防误覆盖：默认保留跳过，选择重下时旧文件先备份、失败自动还原",
+        "连续缓存：下完一个窗口不退出，可直接继续粘贴下一个地址；剪贴板地址自动识别",
+        "实时进度条、速度与剩余时间；外部下载器日志仅在出错时显示关键行",
+        "音视频分离流（DASH）改由 yt-dlp 下载并合并，优先尝试读取 Chrome 登录状态，失败自动退回",
+        "试看片段按时长对比识别，以「部分完成」明确提示，避免误当完整内容",
+        "Windows 文件名非法字符自动清洗；目标被播放器占用时自动另存完整版；启动提示遗留未完成任务"
+      ],
+      "public_layout": "归档目录：video_cache.py（单文件主程序）、使用说明.txt（用法 / 断点续传 / 依赖 / 更新记录）、桌面入口示例.cmd.txt（原机桌面入口的启动命令，路径已中性化）。运行时产物默认写入脚本顶部配置的输出目录。",
+      "public_depends": "Python 3.13（标准库）；aria2c（Windows 版）多线程下载引擎；FFmpeg / ffprobe 用于无损转封装与时长校验；yt-dlp 用于站点兜底；云解析类播放页需配套 js 解密脚本与浏览器环境。",
+      "public_notes": "归档快照已把本机用户目录路径替换为 %USERPROFILE%，代码逻辑未改；其余绝对路径（工具与输出目录）沿用原机配置，换机时按脚本顶部常量与依赖说明调整。",
+      "sources": [],
+      "readme_extra": "v4.1 依据实测补齐：B站分离流合并、试看片段识别、同名成品防误覆盖与失败还原、非法文件名清洗、遗留任务提示。回归：三条地址 dry-run + 离线集成测试 6 项全过 + 真实下载验证。",
+      "added_at": "2026-12-20",
+      "status": "archived",
+      "source_files": 3
     }
   ],
   "repo_full": "18705154196/archived-projects-backup",

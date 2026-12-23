@@ -6,7 +6,7 @@ import winocr
 from PIL import Image
 
 Image.MAX_IMAGE_PIXELS = 400000000
-DB = r"<运行时数据库>"
+DB = r"C:\软件安装包\重要信息提取器\发布\重要信息提取器_便携版\data\taskhub.db"
 
 STRONG = ["公民身份号码", "居民身份证", "签发机关", "有效期限", "身份证号",
           "护照号码", "驾驶证", "行驶证", "社会保障卡", "社会保障号码", "往来港澳通行证"]
@@ -36,7 +36,7 @@ def judge(txt):
     return s > 0 or w >= 3, s, w
 
 
-samples = [(r"<测试样本>", "合成身份证")]
+samples = [(r"C:\软件安装包\重要信息提取器\tools\_测试身份证.jpg", "合成身份证")]
 c = sqlite3.connect("file:%s?mode=ro" % DB, uri=True)
 for dst, rel in c.execute("select dst_path, rel_path from files where task_id=4 and category='证件'"):
     samples.append((dst, rel))

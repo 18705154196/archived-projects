@@ -2,9 +2,9 @@
   "_说明": "内容筛查规则。改这里就能换类别/阈值；engine.root 指向打分引擎（默认本机 MediaScout）。",
   "engine": {
     "type": "mediascout",
-    "root": "<模型根目录>\\MediaScout",
+    "root": "C:\\本地模型区\\MediaScout",
     "python": "",
-    "model_dir": "<模型目录>",
+    "model_dir": "C:\\本地模型区\\models\\chinese-clip-vit-base-patch16",
     "quantized": true,
     "threads": 6,
     "tiles": 1,

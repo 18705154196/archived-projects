@@ -532,7 +532,7 @@ def test_chat(tmp: str) -> None:
             bad.append(f"{path} → {got}")
     check(f"chatdir: {len(cases)} 条目录画像判定正确", not bad, "; ".join(bad[:3]))
     check("chatdir: 普通相册不被判成聊天",
-          chatdir.detect(r"<示例DCIM>\Camera\IMG_0001.jpg") is None)
+          chatdir.detect(r"D:\DCIM\Camera\IMG_0001.jpg") is None)
     check("chatdir: 导出记录可识别",
           bool(chatdir.detect(r"D:\x\聊天记录2023.txt")))
     check("chatdb: md5(IMEI+uin) 派生候选",

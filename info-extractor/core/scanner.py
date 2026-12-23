@@ -66,6 +66,23 @@ def is_self_path(path: str, self_dirs: Sequence[str]) -> bool:
     return False
 
 
+def rel_of(path: str, root_abs: str) -> str:
+    """相对路径，且**走纯字符串**——``os.path.relpath`` 内部会 abspath，
+    把文件名结尾的点/空格规范化掉（``名字.`` 变 ``名字``），台账里就丢了原名。
+
+    顺带更快：几十万文件时 relpath 的 abspath 是实打实的 CPU 开销。
+    """
+    if not path or not root_abs:
+        return os.path.relpath(path, root_abs) if path else ""
+    root = root_abs.rstrip("\\/")
+    if path.lower().startswith(root.lower()) and len(path) > len(root):
+        rest = path[len(root):]
+        # 必须紧跟分隔符，否则 K:\h 会把 K:\h2\a.txt 误判成相对路径 2\a.txt
+        if rest[:1] in ("\\", "/"):
+            return rest.lstrip("\\/")
+    return os.path.relpath(path, root_abs)
+
+
 class Scanner:
     """目录扫描器。
 
@@ -208,7 +225,7 @@ class Scanner:
                 self.stats["files"] += 1
                 yield RawItem(
                     path=path, root=root_abs,
-                    rel_path=(os.path.relpath(path, root_abs) if want_rel else ""),
+                    rel_path=(rel_of(path, root_abs) if want_rel else ""),
                     size=int(st.st_size), mtime=float(st.st_mtime),
                     src_kind="dir",
                 )

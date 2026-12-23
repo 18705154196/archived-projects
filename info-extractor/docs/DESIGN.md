@@ -6,7 +6,7 @@
 | 作者 | 高见远（架构） |
 | 上游 | `docs/PRD.md` v1.0（36 条，P0 23 条）、`docs/LEAD-CONSTRAINTS.md` |
 | 原则 | 主理人约束 **优先于 PRD 的技术栈建议**（PRD 写的 FastAPI 作废） |
-| 运行时 | `<运行时目录>\python\python.exe`（3.13，可整目录复制） |
+| 运行时 | `D:\media-extract\python\python.exe`（3.13，可整目录复制） |
 | 依赖白名单 | stdlib + Pillow + numpy + PyYAML。**禁止** flask/fastapi/onnxruntime/cv2/openpyxl/cryptography |
 
 ## 0. 已拍板的五项悬置结论（本设计自此为最终口径）
@@ -24,7 +24,7 @@
 | 事实 | 证据 | 设计落点 |
 |---|---|---|
 | AES 走 `bcrypt.dll` 完全可行 | `_tmp/probe_bcrypt.py` 输出 **GCM PASS / ECB PASS** | `core/win_crypto.py` **直接复用该 ctypes 封装**（`BCryptEncrypt/Decrypt` + `BCRYPT_AUTHENTICATE_MODE_INFO`）；**ECB 解密后自行做 PKCS7 去填充** |
-| 7z 用 `<工具库目录>\bin\7z\7z.exe`（25.01） | 已实测在位 | 列目录必须 `7z l -slt -sccUTF-8`（缺 `-sccUTF-8` 中文名乱码）。`-slt` 输出是**空行分隔的键值块**，字段 `Path/Folder/Size/Encrypted/CRC/Method`；条目 `Path` 用**反斜杠** |
+| 7z 用 `D:\unpack-tool\bin\7z\7z.exe`（25.01） | 已实测在位 | 列目录必须 `7z l -slt -sccUTF-8`（缺 `-sccUTF-8` 中文名乱码）。`-slt` 输出是**空行分隔的键值块**，字段 `Path/Folder/Size/Encrypted/CRC/Method`；条目 `Path` 用**反斜杠** |
 | 微信 `.dat` 三种格式已逐字节查证 | 见下表 | `core/wechat.py` **硬分流三分支**，不做猜测式回溯 |
 | `adb devices` 当前无设备 | 用户尚未插机 | ADB 必须无设备时优雅提示；**纯文件夹模式能跑通全流程**（ADB 是可选增强，不是前置依赖） |
 
@@ -72,7 +72,7 @@
 | 6 | `core/adb.py` | 260 | `pipeline` → 本文件 → `common` |
 | 7 | `core/win_crypto.py` | 300 | `wechat`、`creds` → 本文件（纯 ctypes；**源于 `_tmp/probe_bcrypt.py` 已验证封装**，另加 `crypt32` DPAPI） |
 | 8 | `core/wechat.py` | 300 | `pipeline` → `typer`、`win_crypto`（V0/V1/V2 三分支） |
-| 9 | `core/archiver.py` | 470 | `pipeline` → `common`、`typer`、`vendor/passwords.py`、外部 `7z.exe`（**`<工具库目录>\bin\7z\7z.exe`，强制 `-sccUTF-8`**） |
+| 9 | `core/archiver.py` | 470 | `pipeline` → `common`、`typer`、`vendor/passwords.py`、外部 `7z.exe`（**`D:\unpack-tool\bin\7z\7z.exe`，强制 `-sccUTF-8`**） |
 | 10 | `core/classify.py` | 430 | `pipeline` → `common`、`typer` |
 | 11 | `core/creds.py` | 380 | `pipeline` → `common`、`win_crypto` |
 | 12 | `core/placer.py` | 320 | `pipeline` → `common`、`store`、`vendor/delutil.py` |
@@ -82,11 +82,11 @@
 | 16 | `cli.py` | 300 | 用户/脚本 → 本文件 → `pipeline`、`report` |
 | 17 | `selftest.py` | 360 | 全部（一键单测，退出码 0 才过） |
 | 18 | `vendor/delutil.py` | 80 | `placer`、`archiver`、`pipeline`（仅 temp 与授权删除） |
-| 19 | `vendor/passwords.py` | 320 | `archiver`（源码：`<工具库目录>\core\passwords.py`，已含 `yield from seq` 修复） |
-| 20 | `vendor/xlsxwriter_lite.py` | 330 | `report`（源码：`<运行时目录>\tools\xlsxwriter_lite.py`） |
+| 19 | `vendor/passwords.py` | 320 | `archiver`（源码：`D:\unpack-tool\core\passwords.py`，已含 `yield from seq` 修复） |
+| 20 | `vendor/xlsxwriter_lite.py` | 330 | `report`（源码：`D:\media-extract\tools\xlsxwriter_lite.py`） |
 
 非源文件：`config.yaml`、`categories.yaml`、`启动.cmd`（GBK/CRLF）、`使用说明.txt`。
-全部 import 走**包内相对路径**（`from . import common`），**禁止** `import <运行时目录>...` 跨目录引用；`vendor/` 头部保留 `# 出处: <原路径> @ <日期>`。
+全部 import 走**包内相对路径**（`from . import common`），**禁止** `import D:\media-extract...` 跨目录引用；`vendor/` 头部保留 `# 出处: <原路径> @ <日期>`。
 
 ---
 
@@ -148,7 +148,7 @@ CREATE TABLE audit(
 ### 3.2 `manifest.jsonl`（append-only，每文件一行，含被跳过者）
 
 ```json
-{"task_id":1,"src_kind":"dir","src_root":"<来源目录>","src_path":"<来源目录>\\a\\1.dat",
+{"task_id":1,"src_kind":"dir","src_root":"D:\\phone-export","src_path":"D:\\phone-export\\a\\1.dat",
  "rel_path":"a\\1.dat","category":"图片","volume":"图片/001","dst_path":"D:\\out\\图片\\001\\1.jpg",
  "size":248331,"sha256":"…","from_archive":false,"archive_sha256":null,"inner_path":null,"depth":0,
  "state":"placed","reason":null,"errcode":null,"ext_mismatch":false,"ts":"2026-12-06T10:00:00Z"}
@@ -163,7 +163,7 @@ limits:   { video: 300, image: 1000, idcard: 1000, audio: 1000, torrent: 1000,
             doc: 1000, volume_size_gb: 0 }   # Q5：0 = 关闭单卷体积上限
 archive:  { extract: true, password_book: passwords, max_entries: 5000,
             max_total_bytes: 21474836480, max_file_bytes: 4294967296,
-            max_ratio: 200, exe: "<工具库目录>\\bin\\7z\\7z.exe",
+            max_ratio: 200, exe: "D:\\unpack-tool\\bin\\7z\\7z.exe",
             list_args: ["l", "-slt", "-sccUTF-8"], extract_args: ["x", "-y", "-sccUTF-8"] }
 wechat:   { xor_auto: true, v1_key_ascii: "cfcd208495d565ef",
             v2_key_ascii: "", v2_key_hex: "", aes_key_file: "" }
@@ -171,7 +171,7 @@ creds:    { enabled: false, allow_v20: false, copy_only: true }
 idcard:   { keywords: [身份证, 证件, idcard, 护照, 驾照, 银行卡, 户口, 社保],
             aspect_ratio: [1.25, 1.62], ocr_hook: { enabled: false, cmd: "" } }
 cut:      { enabled: false }
-adb:      { exe: "<ADB目录>\\platform-tools\\adb.exe", optional: true }
+adb:      { exe: "D:\\adb-tools\\platform-tools\\adb.exe", optional: true }
 ```
 `categories.yaml`：`ext → category` 映射（FR-30），运行期与 `typer` 共同决定归属。
 
@@ -295,7 +295,7 @@ def place(src: str, *, out_root: str, category: Category, volume: str,
 | T03 | ADB 接入（可选增强） | `core/adb.py` | T01 | **无设备时输出引导并允许跳过，纯文件夹模式照样跑通全流程**；未授权输出「开 USB 调试」引导；pull 单文件重试 3 次；pull 后 size 与 `stat -c %s` 一致；断线重跑不重复 |
 | T04 | Windows 加密底座 | `core/win_crypto.py` | T01 | **直接复用 `_tmp/probe_bcrypt.py` 的 ctypes 封装**（已知 GCM PASS/ECB PASS）；AES-128-ECB 解密后 PKCS7 去填充正确；GCM tag 校验失败返回 `None` 不崩；`dpapi_unprotect` 能解 `DPAPI` 前缀 blob |
 | T05 | 微信 .dat 解密 | `core/wechat.py` | T02, T04 | **三分支硬分流全部命中**：V0 无头 XOR 反推+验证、V1 固定 key 直解、V2 总长等式校验；V2 无 key → 原样归档 `加密待解/` 标 `E_NO_KEY`；V2 有 key 能拼出完整图像；日志无 key 片段 |
-| T06 | 压缩包引擎 | `core/archiver.py`, `vendor/passwords.py` | T01, T02 | **中文名文件名经 `-sccUTF-8` 正确解析不代码页乱码**；`-slt` 空行键值块解析器对 `<工具库目录>\bin\7z\7z.exe`(25.01) 实测通过；原件 sha256 前后一致；密码包命中/失败两态正确；`..\` 条目被拒；条目数超限标 `bomb`；depth=4 标 `depth_exceeded`；temp 清空 |
+| T06 | 压缩包引擎 | `core/archiver.py`, `vendor/passwords.py` | T01, T02 | **中文名文件名经 `-sccUTF-8` 正确解析不代码页乱码**；`-slt` 空行键值块解析器对 `D:\unpack-tool\bin\7z\7z.exe`(25.01) 实测通过；原件 sha256 前后一致；密码包命中/失败两态正确；`..\` 条目被拒；条目数超限标 `bomb`；depth=4 标 `depth_exceeded`；temp 清空 |
 | T07 | 分类·分卷·证件 | `core/classify.py` | T02 | 证件优先级最高；`视频/001` 恰 300 个；按 `(category,src_path)` 排序两次分配结果完全一致；无 OCR 时报告标「降级模式」 |
 | T08 | 凭证整合 | `core/creds.py` | T01, T04 | 先复制副本再解析；`v20` → `E_CRED_V20` 且原库归档；手机侧仅归档标「未解析」；日志/HTML 无明文 |
 | T09 | 去重落盘 | `core/placer.py` | T01 | 三级指纹命中即 `dup_merged`；同盘硬链、跨盘降复制；重名 `(2)`；`move` 校验失败不删源；删源必进 `audit` |
@@ -317,7 +317,7 @@ def place(src: str, *, out_root: str, category: Category, volume: str,
 | **长路径/中文名** | 建目录失败、复制截断 | 全部 fs 调用经 `lp()`；单段 255 上限校验 + 超限改名并标 `E_PATHLONG`；7z 输出统一走 `-sccUTF-8` 后按 utf-8 解（**不再靠 `mbcs` 猜编码**）；控制台走 GBK 壳 |
 | **ADB 拉取中断** | 半截文件被当成完整文件归档 | 单文件 `pull` + 立即 `stat` 比对；已 pull 写 `state='pulled'` 幂等；`unauthorized/offline` 显式提示并中止而非静默跳过 |
 | **bcrypt 封装被重写跑偏** | 崩溃或垃圾明文 | 已实测 PASS，**风险从「不可行」降为「复用错误」**：`win_crypto` 只暴露 4 个函数，结构体照抄 `_tmp/probe_bcrypt.py` 不许自创；ECB 去填充易漏（表现为 PNG 尾多 1~15 字节）→ 必须有 `去掉 PKCS7 后魔数再校验` 的断言 |
-| **7z 中文名乱码 / 工具缺失** | 内层路径错、rar/7z 全失败 | 列目录与解压**强制带 `-sccUTF-8`**；`config.archive.exe` 可配（默认 `<工具库目录>\bin\7z\7z.exe` 25.01）；找不到时降级 stdlib `zipfile`/`tarfile`，其余标 `E_TOOL_MISSING` 并原样归档，不阻塞后续 |
+| **7z 中文名乱码 / 工具缺失** | 内层路径错、rar/7z 全失败 | 列目录与解压**强制带 `-sccUTF-8`**；`config.archive.exe` 可配（默认 `D:\unpack-tool\bin\7z\7z.exe` 25.01）；找不到时降级 stdlib `zipfile`/`tarfile`，其余标 `E_TOOL_MISSING` 并原样归档，不阻塞后续 |
 | **`adb devices` 无设备（当前就是这状态）** | 工程师误把 ADB 做成硬前置，开发期无法自测 | `adb.optional: true`；无设备 → `E_NO_DEVICE` 提示 + 继续；**T03 验收要求「无设备也能跑通全流程」**，避免用真机才能验证 |
 | **EDR 诱饵 `!!!`** | 进程被杀、任务中断 | `scanner` 在 `scandir` 第一层判名即跳过，**不 stat 不打开**；写 `audit(action='skip_edr')` 留痕 |
 

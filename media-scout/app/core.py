@@ -7,6 +7,13 @@ import os, sys, json, math, subprocess, tempfile, shutil, threading
 import numpy as np
 from PIL import Image, ImageOps
 
+# 坏视频（moov 头缺失、下载不完整、被截断）回落到 OpenCV 时，
+# OpenCV 的 C++ 层会直接往 stderr 刷 "moov atom not found" / "raised OpenCV exception"，
+# 这些不是程序出错，却被用户当成崩溃。必须在 import cv2 之前关掉它的日志。
+os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")
+os.environ.setdefault("OPENCV_VIDEOIO_DEBUG", "0")
+os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
+
 try:
     Image.MAX_IMAGE_PIXELS = 300_000_000
 except Exception:
@@ -19,6 +26,26 @@ DEFAULT_MODEL = os.path.join(MODEL_ROOT, MODEL_NAME)
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".avif", ".jfif"}
 VIDEO_EXT = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".ts", ".m4v", ".webm", ".mpg", ".mpeg", ".rmvb", ".3gp"}
+
+_CV_QUIET = [False]
+
+
+def _quiet_cv(cv2=None):
+    """关掉 OpenCV 的 C++ 日志：坏视频回落解码时它会直接往 stderr 刷
+    'moov atom not found' / 'raised OpenCV exception'，看着像程序崩了。"""
+    if _CV_QUIET[0]:
+        return
+    _CV_QUIET[0] = True
+    try:
+        import cv2 as _c
+    except Exception:
+        return
+    for fn in (lambda: _c.setLogLevel(0),
+               lambda: _c.utils.logging.setLogLevel(_c.utils.logging.LOG_LEVEL_SILENT)):
+        try:
+            fn()
+        except Exception:
+            pass
 
 # 用于对比的"无关描述"锚点：命中最相近的一条作为基准，
 # 避免模型对一切描述都给高分。
@@ -84,6 +111,7 @@ def load_image(path):
 
 def video_duration(path):
     import cv2
+    _quiet_cv(cv2)
     try:
         cap = cv2.VideoCapture(path)
         if cap.isOpened():
@@ -109,6 +137,8 @@ def video_duration(path):
     return 0.0
 
 
+ONESHOT_MAX_DUR = float(os.environ.get("MEDIACSCOUT_ONESHOT_MAX") or 90.0)
+
 def auto_frame_count(dur, interval=15.0, min_frames=6, max_frames=48):
     """按时长决定抽帧数：平均每 interval 秒一帧，夹在 min~max 之间。
     避免长视频仍只抽 10 帧（2 小时片 = 每 12 分钟一帧，基本必漏）。
@@ -121,10 +151,23 @@ def auto_frame_count(dur, interval=15.0, min_frames=6, max_frames=48):
 
 def video_frames(path, n_frames=None, long_edge=512, interval=15.0,
                  min_frames=6, max_frames=48):
-    """均匀抽帧 -> [(time_sec, PIL.Image)]
+    """只要帧（旧调用保持兼容）。"""
+    return video_frames_ex(path, n_frames, long_edge, interval,
+                           min_frames, max_frames)[1]
+
+
+def video_frames_ex(path, n_frames=None, long_edge=512, interval=15.0,
+                    min_frames=6, max_frames=48):
+    """均匀抽帧 -> (时长秒, [(time_sec, PIL.Image)])
     n_frames=None 时按时长自动决定帧数。
-    用逐点 seek 只解一帧（-ss 置于 -i 之前），2 小时长片也只需数秒；
-    ffmpeg 不可用或失败时回退 OpenCV 顺序解码。
+
+    两条路：
+    - 短视频（≤ ONESHOT_MAX_DUR）走**一条 ffmpeg 命令抽满全部帧**（fps 滤镜）。
+      原来每帧起一次 ffmpeg，6 帧就是 6 次进程创建 + 6 次容器解析，
+      Windows 上光启动就几百毫秒——这是短视频吞吐的主要浪费。
+    - 长视频仍逐点 seek：2 小时片顺序解码太贵，只解单帧反而更快。
+
+    时长顺带返回：抽帧前本来就要读一次，短视频判定直接用，不额外开文件。
     """
     dur = video_duration(path)
     n_frames = int(n_frames) if n_frames else auto_frame_count(dur, interval, min_frames, max_frames)
@@ -133,31 +176,54 @@ def video_frames(path, n_frames=None, long_edge=512, interval=15.0,
     if ff and dur > 0:
         tmp = tempfile.mkdtemp(prefix="ms_")
         try:
-            for i in range(n_frames):
-                t = dur * (i + 0.5) / n_frames
-                out = os.path.join(tmp, f"f_{i:03d}.jpg")
-                cmd = [ff, "-y", "-v", "error", "-ss", f"{t:.3f}", "-i", path,
-                       "-frames:v", "1", "-vf", f"scale='min({long_edge},iw)':-2", out]
+            if dur <= ONESHOT_MAX_DUR:
+                # 一条命令：按 dur/n_frames 的间隔出帧，再缩到 long_edge
+                step = max(0.05, dur / max(1, n_frames))
+                pat = os.path.join(tmp, "g_%03d.jpg")
+                cmd = [ff, "-y", "-v", "error", "-i", path,
+                       "-vf", f"fps=1/{step:.4f},scale='min({long_edge},iw)':-2",
+                       "-frames:v", str(n_frames), pat]
                 try:
-                    subprocess.run(cmd, capture_output=True, timeout=90)
+                    subprocess.run(cmd, capture_output=True, timeout=180)
                 except Exception:
-                    continue
-                if os.path.exists(out) and os.path.getsize(out) > 512:
+                    pass
+                names = sorted(n for n in os.listdir(tmp) if n.startswith("g_"))
+                for i, nm in enumerate(names):
+                    fp = os.path.join(tmp, nm)
                     try:
-                        with Image.open(out) as im:
-                            frames.append((t, im.convert("RGB")))
+                        if os.path.getsize(fp) <= 512:
+                            continue
+                        with Image.open(fp) as im:
+                            frames.append((min(dur, i * step), im.convert("RGB")))
                     except Exception:
                         pass
+            if not frames:
+                for i in range(n_frames):
+                    t = dur * (i + 0.5) / n_frames
+                    out = os.path.join(tmp, f"f_{i:03d}.jpg")
+                    cmd = [ff, "-y", "-v", "error", "-ss", f"{t:.3f}", "-i", path,
+                           "-frames:v", "1", "-vf", f"scale='min({long_edge},iw)':-2", out]
+                    try:
+                        subprocess.run(cmd, capture_output=True, timeout=90)
+                    except Exception:
+                        continue
+                    if os.path.exists(out) and os.path.getsize(out) > 512:
+                        try:
+                            with Image.open(out) as im:
+                                frames.append((t, im.convert("RGB")))
+                        except Exception:
+                            pass
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         if frames:
-            return frames
+            return dur, frames
 
     # 回退：OpenCV 顺序解码抽样
     import cv2
+    _quiet_cv(cv2)
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
-        return []
+        return dur, []
     try:
         total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
         fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
@@ -172,7 +238,7 @@ def video_frames(path, n_frames=None, long_edge=512, interval=15.0,
             frames.append((i * gap / max(1e-6, fps), Image.fromarray(fr[:, :, ::-1])))
     finally:
         cap.release()
-    return frames
+    return dur, frames
 
 
 def video_thumb(path, at=None, long_edge=360):
