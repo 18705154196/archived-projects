@@ -161,6 +161,19 @@ def req(path, method='GET', body=None, token=None, timeout=30):
         return 0, {'error': '%s: %s' % (type(e).__name__, e)}
 
 
+def req_retry(path, method='POST', body=None, token=None, tries=4,
+              codes=(403, 502, 503, 504)):
+    """带退避重试：高频 blob 上传会间歇触发滥用保护(403)/网关偶发(502)，
+    2026-12-23 实测补传 741 个 blob 中途撞 403，等 20~60 秒重试即可过。"""
+    code, res = req(path, method, body, token=token)
+    for i in range(tries - 1):
+        if code not in codes:
+            return code, res
+        time.sleep(20 + 20 * i)
+        code, res = req(path, method, body, token=token)
+    return code, res
+
+
 def snapshot():
     out = git(['ls-tree', '-r', '-z', 'HEAD'])
     items = []
@@ -269,9 +282,9 @@ def do_execute(a):
             blob_map[f['path']] = hit
             continue
         data = git(['cat-file', 'blob', f['sha']], text=False)
-        code, res = req('/repos/%s/git/blobs' % repo_full, 'POST',
-                        {'content': base64.b64encode(data).decode(), 'encoding': 'base64'},
-                        token=token)
+        code, res = req_retry('/repos/%s/git/blobs' % repo_full, 'POST',
+                              {'content': base64.b64encode(data).decode(), 'encoding': 'base64'},
+                              token=token)
         if code not in (200, 201):
             print('ERROR: 上传 blob 失败 %s HTTP=%s' % (f['path'], code))
             return 2
@@ -287,7 +300,8 @@ def do_execute(a):
 
     tree_body = {'tree': [{'path': f['path'], 'mode': f['mode'], 'type': 'blob',
                            'sha': blob_map[f['path']]} for f in files]}
-    code, tree = req('/repos/%s/git/trees' % repo_full, 'POST', tree_body, token=token)
+    code, tree = req_retry('/repos/%s/git/trees' % repo_full, 'POST', tree_body,
+                           token=token, codes=(502, 503, 504))
     if code not in (200, 201) and 'not a valid blob' in json.dumps(tree, ensure_ascii=False):
         # blob 缓存跨仓共用（内容寻址，sha 通用），但对象按仓库隔离。
         # 若目标仓从未上传过这些 blob（例如私有仓先推、公开仓随后推），
@@ -296,9 +310,9 @@ def do_execute(a):
         print('  ⚠ 目标仓缺失 blob（缓存跨仓共用），强制重传全部 %d 个…' % len(files))
         for i, f in enumerate(files, 1):
             data = git(['cat-file', 'blob', f['sha']], text=False)
-            rc, rr = req('/repos/%s/git/blobs' % repo_full, 'POST',
-                         {'content': base64.b64encode(data).decode(), 'encoding': 'base64'},
-                         token=token)
+            rc, rr = req_retry('/repos/%s/git/blobs' % repo_full, 'POST',
+                               {'content': base64.b64encode(data).decode(), 'encoding': 'base64'},
+                               token=token)
             if rc not in (200, 201):
                 print('ERROR: 补传 blob 失败 %s HTTP=%s' % (f['path'], rc))
                 return 2
@@ -310,7 +324,8 @@ def do_execute(a):
         save_blob_cache(cache, cache_path)
         tree_body = {'tree': [{'path': f['path'], 'mode': f['mode'], 'type': 'blob',
                                'sha': blob_map[f['path']]} for f in files]}
-        code, tree = req('/repos/%s/git/trees' % repo_full, 'POST', tree_body, token=token)
+        code, tree = req_retry('/repos/%s/git/trees' % repo_full, 'POST', tree_body,
+                               token=token, codes=(502, 503, 504))
     if code not in (200, 201):
         print('ERROR: 建树失败 HTTP=%s %s' % (code, json.dumps(tree, ensure_ascii=False)[:600]))
         return 2
