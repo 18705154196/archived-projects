@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-20",
+  "updated_at": "2026-12-24",
   "owner": "archive-maintainer",
   "repo": "archived-projects-backup",
   "site_url": "archived-project-skills-05522.app.workbuddy.host",
@@ -836,9 +836,9 @@
     }
   ],
   "repo_full": "18705154196/archived-projects-backup",
-  "repo_pushed_at": "2026-12-13T00:01:15+08:00",
-  "repo_head": "0a3da4d59ea8",
+  "repo_pushed_at": "2026-12-24T00:00:00+08:00",
+  "repo_head": "84189b0a75d1",
   "public_repo_full": "18705154196/archived-projects",
-  "public_repo_head": "036d91348283",
+  "public_repo_head": "060f226d01e8",
   "repo_note": "公开仓 archived-projects 只含脱敏快照（单一初始提交）；私有仓 archived-projects-backup 保留内部历史作备份。repo_head / public_repo_head 为最近一次推送时点的提交，可能落后一个纯元数据提交。"
 }
